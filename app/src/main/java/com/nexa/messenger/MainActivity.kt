@@ -302,6 +302,14 @@ private fun ChatScreen(api: NexaApi, conversationId: String, onBack: () -> Unit)
     var selectedMessage by remember { mutableStateOf<NexaMessage?>(null) }
     var editingMessage by remember { mutableStateOf<NexaMessage?>(null) }
     var editText by remember { mutableStateOf("") }
+    val notifiedMessages = remember { mutableSetOf<String>() }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var appVisible by remember { mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event -> appVisible = event == Lifecycle.Event.ON_RESUME }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     val saveFile = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         val pending = pendingDownload
         if (uri != null && pending != null) runCatching {
