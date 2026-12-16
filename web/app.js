@@ -119,8 +119,10 @@ function notifyIncoming(msgs){
 async function refreshAll(){try{await ensureDevice();await refreshConversations();setConnection(true)}catch(e){setConnection(false)}}
 async function startPolling(){
  if(state.poll)clearInterval(state.poll);if(state.statusPoll)clearInterval(state.statusPoll);
- state.poll=setInterval(()=>{if(state.conversationId&&document.visibilityState==='visible')refreshChat().catch(()=>{})},1400);
- state.statusPoll=setInterval(()=>{if(document.visibilityState==='visible')refreshAll()},6000);
+ const chatInterval=document.hidden?8000:1400;
+ const statusInterval=document.hidden?15000:6000;
+ state.poll=setInterval(()=>{if(state.conversationId)refreshChat().catch(()=>{})},chatInterval);
+ state.statusPoll=setInterval(()=>refreshAll(),statusInterval);
 }
 async function createCode(){
  const b=$('createCodeBtn');b.disabled=true;feedback('');
@@ -183,7 +185,7 @@ $('messageInput').addEventListener('input',e=>{e.target.style.height='auto';e.ta
 $('fileInput').addEventListener('change',async e=>{const file=e.target.files[0];if(!file)return;show('filePreview',true);$('filePreview').textContent='Preparing '+file.name;try{await uploadFile(file)}catch(err){toast(err.message)}finally{show('filePreview',false);e.target.value=''}});
 $('installBtn').addEventListener('click',async()=>{if(state.installPrompt){state.installPrompt.prompt();state.installPrompt=null;show('installBtn',false)}else toast('On iPad: Share → Add to Home Screen')});
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();state.installPrompt=e;show('installBtn',true)});
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshAll()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshAll();startPolling()});
 async function init(){
  try{await ensureDevice();if('Notification'in window&&Notification.permission==='default')await Notification.requestPermission()}catch{}
  if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
