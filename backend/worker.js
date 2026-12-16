@@ -125,7 +125,9 @@ export default {
           db.prepare("INSERT INTO conversation_members (conversation_id, device_id) VALUES (?, ?)")
             .bind(conversationId, claimed.creator_device_id),
           db.prepare("INSERT INTO conversation_members (conversation_id, device_id) VALUES (?, ?)")
-            .bind(conversationId, deviceId)
+            .bind(conversationId, deviceId),
+          db.prepare("UPDATE pairing_codes SET conversation_id = ? WHERE code_hash = ?")
+            .bind(conversationId, codeHash)
         ]);
         return json({ conversationId, paired: true, createdAt: now }, 201);
       }
