@@ -192,6 +192,18 @@ export default {
         return json({ updated: true, name: alias });
       }
 
+      const clearConversation = path.match(/^\/v1\/conversations\/([0-9a-f-]+)\/clear$/i);
+      if (clearConversation && request.method === "POST") {
+        const conversationId = clearConversation[1];
+        if (!(await isMember(db, conversationId, deviceId))) return error("Conversation not found.", 404);
+        await db.batch([
+          db.prepare("DELETE FROM attachment_chunks WHERE attachment_id IN (SELECT id FROM attachments WHERE conversation_id = ?)").bind(conversationId),
+          db.prepare("DELETE FROM attachments WHERE conversation_id = ?").bind(conversationId),
+          db.prepare("DELETE FROM messages WHERE conversation_id = ?").bind(conversationId)
+        ]);
+        return json({ cleared: true, conversationId });
+      }
+
       const deleteConversation = path.match(/^\/v1\/conversations\/([0-9a-f-]+)$/i);
       if (deleteConversation && request.method === "DELETE") {
         const conversationId = deleteConversation[1];
