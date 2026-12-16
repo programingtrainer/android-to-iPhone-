@@ -26,10 +26,16 @@ data class NexaMessage(
     val attachmentName: String? = null,
     val attachmentMimeType: String? = null,
     val attachmentSize: Long? = null,
-    val attachmentChunkCount: Int? = null
+    val attachmentChunkCount: Int? = null,
+    val editedAt: Long? = null,
+    val deletedAt: Long? = null,
+    val deliveredAt: Long? = null,
+    val readAt: Long? = null
 )
 
 data class PairingStatus(val status: String, val conversationId: String?)
+data class NexaConversation(val conversationId: String, val peerDeviceId: String, val peerName: String, val lastSeenAt: Long, val online: Boolean)
+data class NexaPeerStatus(val deviceId: String?, val name: String, val lastSeenAt: Long, val online: Boolean)
 
 class NexaApi(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("nexa_session", Context.MODE_PRIVATE)
@@ -92,6 +98,61 @@ class NexaApi(context: Context) {
         ensureDevice()
         request("POST", "/v1/pairing-codes/claim", JSONObject().put("code", code))
             .getString("conversationId")
+    }
+
+    suspend fun getConversations(): List<NexaConversation> = withContext(Dispatchers.IO) {
+        ensureDevice()
+        val rows = request("GET", "/v1/conversations").getJSONArray("conversations")
+        (0 until rows.length()).map { i ->
+            val row = rows.getJSONObject(i)
+            NexaConversation(row.getString("conversationId"), row.optString("peerDeviceId"),
+                row.optString("peerName", "Nexa device"), row.optLong("lastSeenAt"), row.optInt("online") == 1)
+        }
+    }
+
+    suspend fun getPeerStatus(conversationId: String): NexaPeerStatus = withContext(Dispatchers.IO) {
+        ensureDevice()
+        val peer = request("GET", "/v1/conversations/$conversationId/status").optJSONObject("peer")
+        NexaPeerStatus(peer?.optString("deviceId"), peer?.optString("name") ?: "Nexa device",
+            peer?.optLong("lastSeenAt") ?: 0L, peer?.optInt("online") == 1)
+    }
+
+    suspend fun renameChatDevice(conversationId: String, name: String) = withContext(Dispatchers.IO) {
+        ensureDevice()
+        request("PATCH", "/v1/conversations/$conversationId/peer-alias", JSONObject().put("name", name))
+    }
+
+    suspend fun clearChat(conversationId: String) = withContext(Dispatchers.IO) {
+        ensureDevice()
+        request("POST", "/v1/conversations/$conversationId/clear", JSONObject())
+    }
+
+    suspend fun removePairedDevice(conversationId: String) = withContext(Dispatchers.IO) {
+        ensureDevice()
+        request("DELETE", "/v1/conversations/$conversationId/device")
+    }
+
+    suspend fun editMessage(conversationId: String, messageId: String, body: String) = withContext(Dispatchers.IO) {
+        ensureDevice()
+        request("PATCH", "/v1/conversations/$conversationId/messages/$messageId", JSONObject().put("body", body))
+    }
+
+    suspend fun deleteMessage(conversationId: String, messageId: String) = withContext(Dispatchers.IO) {
+        ensureDevice()
+        request("DELETE", "/v1/conversations/$conversationId/messages/$messageId")
+    }
+
+    suspend fun markRead(conversationId: String) = withContext(Dispatchers.IO) {
+        ensureDevice()
+        request("POST", "/v1/conversations/$conversationId/read", JSONObject())
+    }
+
+    fun signOut() {
+        prefs.edit().clear().apply()
+        runCatching {
+            val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+            keyStore.deleteEntry("nexa_device_token")
+        }
     }
 
     suspend fun sendMessage(conversationId: String, body: String): NexaMessage = withContext(Dispatchers.IO) {
@@ -161,7 +222,11 @@ class NexaApi(context: Context) {
         attachmentName = optString("attachmentName").takeIf { it.isNotBlank() && it != "null" },
         attachmentMimeType = optString("attachmentMimeType").takeIf { it.isNotBlank() && it != "null" },
         attachmentSize = if (isNull("attachmentSize")) null else optLong("attachmentSize"),
-        attachmentChunkCount = if (isNull("attachmentChunkCount")) null else optInt("attachmentChunkCount")
+        attachmentChunkCount = if (isNull("attachmentChunkCount")) null else optInt("attachmentChunkCount"),
+        editedAt = if (isNull("editedAt")) null else optLong("editedAt"),
+        deletedAt = if (isNull("deletedAt")) null else optLong("deletedAt"),
+        deliveredAt = if (isNull("deliveredAt")) null else optLong("deliveredAt"),
+        readAt = if (isNull("readAt")) null else optLong("readAt")
     )
 
     private fun request(method: String, path: String, body: JSONObject? = null, authenticated: Boolean = true): JSONObject {
