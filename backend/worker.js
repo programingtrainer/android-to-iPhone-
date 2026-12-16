@@ -46,8 +46,9 @@ async function authenticate(request, db) {
   const device = await db.prepare("SELECT id FROM devices WHERE token_hash = ?")
     .bind(tokenHash).first();
   if (!device) return null;
-  await db.prepare("UPDATE devices SET last_seen_at = ? WHERE id = ?")
-    .bind(Date.now(), device.id).run();
+  const now = Date.now();
+  await db.prepare("UPDATE devices SET last_seen_at = ? WHERE id = ? AND last_seen_at < ?")
+    .bind(now, device.id, now - 60_000).run();
   return device.id;
 }
 async function isMember(db, conversationId, deviceId) {
