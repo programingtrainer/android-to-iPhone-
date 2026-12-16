@@ -120,7 +120,7 @@ private fun PairScreen(code: String, onCode: (String) -> Unit, generated: String
                         Text("Share this one-time code with the person you trust.", color = Muted, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 7.dp))
                         Spacer(Modifier.height(22.dp))
                         Text(generated, color = Violet, fontSize = 34.sp, fontWeight = FontWeight.Bold, letterSpacing = 5.sp)
-                        Text("EXPIRES IN 05:00  ·  ONE-TIME USE", color = Muted, fontSize = 9.sp, letterSpacing = 1.2.sp, modifier = Modifier.padding(top = 8.dp))
+                        Text("DEMO CODE  ·  SERVER PAIRING NEXT", color = Muted, fontSize = 9.sp, letterSpacing = 1.2.sp, modifier = Modifier.padding(top = 8.dp))
                         Spacer(Modifier.height(20.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             OutlinedButton(onClick = { copied = true }, shape = RoundedCornerShape(13.dp)) { Icon(Icons.Rounded.ContentCopy, null, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(7.dp)); Text(if (copied) "Copied" else "Copy code") }
@@ -141,7 +141,7 @@ private fun PairScreen(code: String, onCode: (String) -> Unit, generated: String
             Spacer(Modifier.height(18.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
                 Icon(Icons.Rounded.Lock, null, tint = Color(0xFF24A99F), modifier = Modifier.size(14.dp)); Spacer(Modifier.width(7.dp))
-                Text("Your connection is protected", color = Muted, fontSize = 11.sp)
+                Text("Privacy-first design", color = Muted, fontSize = 11.sp)
             }
             Spacer(Modifier.height(20.dp))
             Text("No accounts. No complicated setup. Just you two.", color = Color(0xFFA1A5B5), fontSize = 10.sp, textAlign = TextAlign.Center)
@@ -157,7 +157,7 @@ private fun ChatScreen(onBack: () -> Unit) {
         Row(Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 18.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Rounded.ArrowBack, "Back", Modifier.clickable(onClick = onBack), tint = Ink)
             Spacer(Modifier.width(14.dp)); Box(Modifier.size(42.dp).background(Color(0xFFE8E7FF), CircleShape), contentAlignment = Alignment.Center) { Text("A", color = Violet, fontWeight = FontWeight.Bold) }
-            Column(Modifier.weight(1f).padding(start = 11.dp)) { Text("Alex's device", color = Ink, fontWeight = FontWeight.Bold, fontSize = 15.sp); Row(verticalAlignment = Alignment.CenterVertically) { Box(Modifier.size(6.dp).background(Color(0xFF36C69A), CircleShape)); Spacer(Modifier.width(5.dp)); Text("Connected · end-to-end transport secured", color = Muted, fontSize = 9.sp) } }
+            Column(Modifier.weight(1f).padding(start = 11.dp)) { Text("Alex's device", color = Ink, fontWeight = FontWeight.Bold, fontSize = 15.sp); Row(verticalAlignment = Alignment.CenterVertically) { Box(Modifier.size(6.dp).background(Color(0xFF36C69A), CircleShape)); Spacer(Modifier.width(5.dp)); Text("Preview · local demo", color = Muted, fontSize = 9.sp) } }
             Icon(Icons.Rounded.Lock, null, tint = Violet)
         }
         Box(Modifier.fillMaxWidth().padding(top = 18.dp), contentAlignment = Alignment.Center) { Text("TODAY  ·  PRIVATE CHAT", color = Color(0xFFA3A7B6), fontSize = 9.sp, letterSpacing = 1.5.sp) }
