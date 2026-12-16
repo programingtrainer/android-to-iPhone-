@@ -1,6 +1,7 @@
 package com.nexa.messenger
 
 import android.Manifest
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.pm.PackageManager
@@ -40,6 +41,9 @@ import androidx.compose.material.icons.rounded.WifiTethering
 import androidx.compose.material3.*
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.runtime.*
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -329,7 +333,22 @@ private fun ChatScreen(api: NexaApi, conversationId: String, onBack: () -> Unit)
                 val peer = api.getPeerStatus(conversationId)
                 incoming to peer
             }.onSuccess { (incoming, peer) ->
+                val previousIds = messages.map { it.id }.toSet()
+                val newIncoming = incoming.filter { it.senderDeviceId != ownDeviceId && it.id !in previousIds && it.deletedAt == null }
                 messages = incoming
+                if (!appVisible) {
+                    newIncoming.forEach { item ->
+                        if (notifiedMessages.add(item.id)) {
+                            val notification = Notification.Builder(context, "nexa_messages")
+                                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                                .setContentTitle("New message on Nexa")
+                                .setContentText(item.body.ifBlank { item.attachmentName ?: "New attachment" })
+                                .setAutoCancel(true)
+                                .build()
+                            context.getSystemService(NotificationManager::class.java).notify(item.id.hashCode(), notification)
+                        }
+                    }
+                }
                 peerStatus = peer
                 if (incoming.any { it.senderDeviceId != ownDeviceId && it.readAt == null && it.deletedAt == null }) runCatching { api.markRead(conversationId) }
                 error = null
