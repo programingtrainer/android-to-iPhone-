@@ -231,7 +231,8 @@ class NexaApi(context: Context) {
 
     private fun request(method: String, path: String, body: JSONObject? = null, authenticated: Boolean = true): JSONObject {
         val connection = (URL(ApiConfig.BASE_URL + path).openConnection() as HttpURLConnection).apply {
-            requestMethod = method
+            requestMethod = if (method == "PATCH") "POST" else method
+            if (method == "PATCH") setRequestProperty("X-HTTP-Method-Override", "PATCH")
             connectTimeout = 12_000
             readTimeout = 12_000
             setRequestProperty("Accept", "application/json")
