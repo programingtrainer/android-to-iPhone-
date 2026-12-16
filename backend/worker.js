@@ -1,6 +1,6 @@
 const CORS = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Methods": "GET,POST,PUT,OPTIONS",
+  "Access-Control-Allow-Methods": "GET,POST,PUT,PATCH,DELETE,OPTIONS",
   "Access-Control-Allow-Headers": "Authorization,Content-Type",
   "Access-Control-Max-Age": "86400"
 };
@@ -317,6 +317,8 @@ export default {
         if (!(await isMember(db, conversationId, deviceId))) return error("Conversation not found.", 404);
 
         if (request.method === "GET") {
+          await db.prepare("UPDATE messages SET delivered_at = COALESCE(delivered_at, ?), updated_at = CASE WHEN delivered_at IS NULL THEN ? ELSE updated_at END WHERE conversation_id = ? AND sender_device_id <> ? AND deleted_at IS NULL")
+            .bind(Date.now(), Date.now(), conversationId, deviceId).run();
           const after = Math.max(0, Number(url.searchParams.get("after") || 0));
           const afterId = String(url.searchParams.get("afterId") || "");
           const limit = Math.min(100, Math.max(1, Number(url.searchParams.get("limit") || 50)));
