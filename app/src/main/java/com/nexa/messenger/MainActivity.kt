@@ -3,6 +3,10 @@ package com.nexa.messenger
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -21,6 +25,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Send
@@ -193,6 +198,31 @@ private fun ChatScreen(api: NexaApi, conversationId: String, onBack: () -> Unit)
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val ownDeviceId = remember { context.getSharedPreferences("nexa_session", Context.MODE_PRIVATE).getString("device_id", null) }
+    var transferStatus by remember { mutableStateOf<String?>(null) }
+    var pendingDownload by remember { mutableStateOf<Pair<String, ByteArray>?>(null) }
+    val saveFile = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        val pending = pendingDownload
+        if (uri != null && pending != null) runCatching {
+            context.contentResolver.openOutputStream(uri)?.use { it.write(pending.second) }
+        }.onSuccess { transferStatus = "File saved" }.onFailure { transferStatus = it.message ?: "Could not save file" }
+        pendingDownload = null
+    }
+    val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) scope.launch {
+            sending = true
+            transferStatus = "Preparing attachment…"
+            runCatching {
+                val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                    if (cursor.moveToFirst()) cursor.getString(0) else "attachment"
+                } ?: "attachment"
+                val mime = context.contentResolver.getType(uri) ?: "application/octet-stream"
+                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("Cannot read selected file")
+                api.uploadAttachment(conversationId, name, mime, bytes)
+            }.onSuccess { transferStatus = "Attachment sent" }
+                .onFailure { transferStatus = it.message ?: "Upload failed" }
+            sending = false
+        }
+    }
 
     LaunchedEffect(conversationId) {
         var cursor = 0L
@@ -224,11 +254,25 @@ private fun ChatScreen(api: NexaApi, conversationId: String, onBack: () -> Unit)
             items(messages, key = { it.id }) { item ->
                 val mine = ownDeviceId != null && item.senderDeviceId == ownDeviceId
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
-                    Text(item.body, Modifier.widthIn(max = 290.dp).clip(RoundedCornerShape(17.dp)).background(if (mine) Violet else Color.White).padding(horizontal = 15.dp, vertical = 11.dp), color = if (mine) Color.White else Ink, fontSize = 14.sp)
+                    Column(Modifier.widthIn(max = 290.dp).clip(RoundedCornerShape(17.dp)).background(if (mine) Violet else Color.White).padding(horizontal = 15.dp, vertical = 11.dp)) {
+                        if (item.attachmentId != null && item.attachmentName != null) {
+                            Text("📎 ${item.attachmentName}", color = if (mine) Color.White else Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                            TextButton(onClick = {
+                                scope.launch {
+                                    transferStatus = "Downloading…"
+                                    runCatching { api.downloadAttachment(item) }
+                                        .onSuccess { bytes -> pendingDownload = (item.attachmentName ?: "attachment") to bytes; saveFile.launch(item.attachmentName ?: "attachment") }
+                                        .onFailure { transferStatus = it.message ?: "Download failed" }
+                                }
+                            }) { Text("Download", color = if (mine) Color.White else Violet) }
+                        } else Text(item.body, color = if (mine) Color.White else Ink, fontSize = 14.sp)
+                    }
                 }
             }
         }
+        if (transferStatus != null) Text(transferStatus!!, color = Muted, fontSize = 11.sp, modifier = Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 14.dp, vertical = 4.dp))
         Row(Modifier.fillMaxWidth().background(Color.White).padding(11.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.Add, "Attach file", tint = Violet, modifier = Modifier.clip(CircleShape).clickable(enabled = !sending) { pickFile.launch(arrayOf("*/*")) }.padding(9.dp))
             BasicTextField(draft, { draft = it }, Modifier.weight(1f).clip(RoundedCornerShape(22.dp)).background(Color(0xFFF1F2F8)).padding(horizontal = 16.dp, vertical = 13.dp), textStyle = TextStyle(color = Ink, fontSize = 14.sp), decorationBox = { inner -> Box { if (draft.isEmpty()) Text("Write a message…", color = Muted, fontSize = 13.sp); inner() } })
             Spacer(Modifier.width(9.dp))
             Icon(Icons.Rounded.Send, "Send", tint = Color.White, modifier = Modifier.clip(CircleShape).background(Violet).clickable(enabled = draft.isNotBlank() && !sending) {
