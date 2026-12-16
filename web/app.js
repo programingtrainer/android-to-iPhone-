@@ -105,15 +105,16 @@ async function refreshChat(){
   notifyIncoming(msgs);
  }
 }
-let notifiedIds=new Set();
+let notifiedIds=new Set();let notificationsReady=false;
 function notifyIncoming(msgs){
  for(const m of msgs){
   if(m.senderDeviceId!==state.deviceId&&!m.deletedAt&&!notifiedIds.has(m.id)){
    if(notifiedIds.size>500)notifiedIds=new Set();
-   if(notifiedIds.size&&document.hidden&&'Notification'in window&&Notification.permission==='granted')new Notification('New message on Nexa',{body:m.body||m.attachmentName||'New attachment'});
+   if(notificationsReady&&document.hidden&&'Notification'in window&&Notification.permission==='granted')new Notification('New message on Nexa',{body:m.body||m.attachmentName||'New attachment'});
    notifiedIds.add(m.id);
   }
  }
+ notificationsReady=true;
 }
 async function refreshAll(){try{await ensureDevice();await refreshConversations();setConnection(true)}catch(e){setConnection(false)}}
 async function startPolling(){
