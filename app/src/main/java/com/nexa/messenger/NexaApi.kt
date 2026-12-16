@@ -97,9 +97,9 @@ class NexaApi(context: Context) {
         result.toNexaMessage()
     }
 
-    suspend fun getMessages(conversationId: String, after: Long = 0L): List<NexaMessage> = withContext(Dispatchers.IO) {
+    suspend fun getMessages(conversationId: String, after: Long = 0L, afterId: String = ""): List<NexaMessage> = withContext(Dispatchers.IO) {
         ensureDevice()
-        val result = request("GET", "/v1/conversations/$conversationId/messages?after=$after&limit=100")
+        val result = request("GET", "/v1/conversations/$conversationId/messages?after=$after&afterId=$afterId&limit=100")
         val array = result.getJSONArray("messages")
         (0 until array.length()).map { array.getJSONObject(it).toNexaMessage() }
     }
