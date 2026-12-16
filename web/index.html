@@ -16,7 +16,11 @@
   <main class="shell">
     <header class="topbar">
       <a class="brand" href="./" aria-label="Nexa home"><span class="brand-mark"><span></span><i></i></span><span>Nexa</span></a>
-      <div class="top-actions"><span class="connection"><i id="connectionDot"></i><b id="connectionText">Connecting</b></span><button id="installBtn" class="icon-button hidden" aria-label="Install Nexa">＋</button></div>
+      <div class="top-actions">
+        <span class="connection"><i id="connectionDot"></i><b id="connectionText">Connecting</b></span>
+        <button id="installBtn" class="icon-button hidden" aria-label="Install Nexa">＋</button>
+        <button id="logoutBtn" class="text-button hidden">Sign out</button>
+      </div>
     </header>
 
     <section id="welcome" class="welcome view">
@@ -24,11 +28,11 @@
         <div class="eyebrow"><span class="spark"></span> YOUR DEVICES, CONNECTED</div>
         <h1>Messages that<br><em>move with you.</em></h1>
         <p>Pair your iPad with your Android device and keep your conversation in sync.</p>
-        <div class="feature-row"><span>✦ Simple pairing</span><span>✦ File sharing</span><span>✦ Made for your devices</span></div>
+        <div class="feature-row"><span>✦ Live sync</span><span>✦ File sharing</span><span>✦ Device control</span></div>
       </div>
       <div class="pair-card glass">
         <div class="card-head"><div><span class="step-label">GET STARTED</span><h2>Connect a device</h2></div><div class="device-icon">⌁</div></div>
-        <p class="muted">Choose how you want to connect to your other device.</p>
+        <p class="muted">Create a code on one device, then enter it on the other.</p>
         <button id="createCodeBtn" class="primary-button"><span>Create pairing code</span><b>→</b></button>
         <div class="divider"><span>OR</span></div>
         <label class="field-label" for="pairCode">Enter a code from your other device</label>
@@ -40,13 +44,21 @@
 
     <section id="chat" class="chat-layout view hidden">
       <aside class="sidebar glass">
-        <div class="sidebar-title"><span class="avatar">N</span><div><b>Nexa Chat</b><small>Connected device</small></div><span class="online-dot"></span></div>
-        <div class="conversation active"><span class="mini-avatar">✦</span><div><b>My devices</b><small id="lastPreview">Your devices are connected</small></div><time>Now</time></div>
+        <div class="sidebar-title">
+          <span class="avatar">N</span><div><b>Nexa devices</b><small id="deviceCount">Your connected devices</small></div>
+          <button id="addDeviceBtn" class="mini-action" title="Add device" aria-label="Add device">＋</button>
+        </div>
+        <div id="conversationList" class="conversation-list"></div>
         <div class="sidebar-footer"><span class="secure-icon">⌑</span><span>Connected through Nexa</span></div>
       </aside>
       <section class="chat-panel glass">
-        <header class="chat-header"><div class="chat-person"><span class="avatar small">N</span><div><b>My devices</b><small><i class="online-dot"></i> Paired</small></div></div><button id="refreshBtn" class="icon-button" aria-label="Refresh messages">↻</button></header>
-        <div id="messages" class="messages"><div class="empty-chat"><div class="empty-symbol">✧</div><h3>Your conversation starts here</h3><p>Send a message from either device to get started.</p></div></div>
+        <header class="chat-header">
+          <div class="chat-person"><span class="avatar small" id="peerAvatar">N</span><div><b id="peerName">Choose a device</b><small><i id="peerDot" class="online-dot"></i><span id="peerPresence">Connecting…</span></small></div></div>
+          <div class="chat-header-actions">
+            <button id="deviceMenuBtn" class="icon-button" aria-label="Device options" title="Device options">•••</button>
+          </div>
+        </header>
+        <div id="messages" class="messages"><div class="empty-chat"><div class="empty-symbol">✧</div><h3>Your conversation starts here</h3><p>Choose a device or add another device to begin.</p></div></div>
         <div class="composer-wrap">
           <div id="filePreview" class="file-preview hidden"></div>
           <form id="composer" class="composer"><label class="attach-button" for="fileInput" aria-label="Attach a file">＋</label><input id="fileInput" type="file" hidden><textarea id="messageInput" rows="1" maxlength="4000" placeholder="Write a message…"></textarea><button id="sendBtn" class="send-button" aria-label="Send message">↑</button></form>
@@ -56,6 +68,33 @@
     </section>
     <footer class="footer"><span>© Nexa</span><span>One conversation. All your devices.</span></footer>
   </main>
+
+  <dialog id="deviceDialog" class="nexa-dialog">
+    <form method="dialog" class="dialog-card">
+      <button class="dialog-close" aria-label="Close">×</button>
+      <span class="step-label">DEVICE SETTINGS</span><h2 id="dialogDeviceTitle">Device options</h2>
+      <button type="button" id="renameDeviceBtn" class="dialog-action">Rename this chat</button>
+      <button type="button" id="deleteChatBtn" class="dialog-action danger">Delete chat for both devices</button>
+      <button type="button" id="removeDeviceBtn" class="dialog-action danger">Remove paired device</button>
+      <p class="dialog-note">Deleting a chat permanently removes its messages and shared files for both devices.</p>
+    </form>
+  </dialog>
+  <dialog id="messageDialog" class="nexa-dialog">
+    <form method="dialog" class="dialog-card">
+      <button class="dialog-close" aria-label="Close">×</button>
+      <span class="step-label">MESSAGE OPTIONS</span><h2>Manage message</h2>
+      <button type="button" id="editMessageBtn" class="dialog-action">Edit message</button>
+      <button type="button" id="deleteMessageBtn" class="dialog-action danger">Delete for everyone</button>
+    </form>
+  </dialog>
+  <dialog id="nameDialog" class="nexa-dialog">
+    <form method="dialog" class="dialog-card" id="nameForm">
+      <button class="dialog-close" aria-label="Close">×</button>
+      <span class="step-label">PERSONALIZE</span><h2>Rename device</h2>
+      <input id="deviceNameInput" class="dialog-input" maxlength="60" placeholder="Enter a device name">
+      <button class="primary-button dialog-save" id="saveDeviceNameBtn" type="submit"><span>Save name</span><b>→</b></button>
+    </form>
+  </dialog>
   <div id="toast" class="toast" role="status"></div>
   <script src="./app.js" defer></script>
 </body>
