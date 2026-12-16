@@ -1,10 +1,5 @@
-name: Deploy Nexa Web to GitHub Pages
+name: Nexa Web preview (manual only)
 on:
-  push:
-    branches: [main]
-    paths:
-      - "web/**"
-      - ".github/workflows/pages.yml"
   workflow_dispatch:
 permissions:
   contents: read

@@ -1,5 +1,11 @@
 package com.nexa.messenger
 
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.pm.PackageManager
+import android.os.Build
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -14,8 +20,10 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -31,7 +39,11 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.WifiTethering
 import androidx.compose.material3.*
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.runtime.*
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,6 +68,13 @@ private val Canvas = Color(0xFFF7F8FC)
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel("nexa_messages", "Nexa messages", NotificationManager.IMPORTANCE_HIGH)
+            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        }
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1201)
+        }
         setContent { NexaApp() }
     }
 }
@@ -66,14 +85,17 @@ private fun NexaApp() {
     val api = remember { NexaApi(context) }
     val prefs = remember { context.getSharedPreferences("nexa_session", Context.MODE_PRIVATE) }
     var conversationId by remember { mutableStateOf(prefs.getString("conversation_id", null)) }
-    var screen by remember { mutableStateOf(if (conversationId == null) "pair" else "chat") }
+    var screen by remember { mutableStateOf(if (conversationId == null) "pair" else "devices") }
     MaterialTheme(colorScheme = lightColorScheme(primary = Violet, background = Canvas, surface = Color.White)) {
         Surface(Modifier.fillMaxSize(), color = Canvas) {
             AnimatedContent(screen, label = "screen", transitionSpec = { fadeIn() togetherWith fadeOut() }) { target ->
-                if (target == "chat" && conversationId != null) {
-                    ChatScreen(api, conversationId!!, onBack = { screen = "pair" })
-                } else {
-                    PairScreen(api, onPaired = { id ->
+                when (target) {
+                    "chat" -> conversationId?.let { ChatScreen(api, it, onBack = { screen = "devices" }) }
+                    "devices" -> DeviceListScreen(api,
+                        onAdd = { screen = "pair" },
+                        onOpen = { id -> conversationId = id; prefs.edit().putString("conversation_id", id).apply(); screen = "chat" },
+                        onSignOut = { api.signOut(); conversationId = null; screen = "pair" })
+                    else -> PairScreen(api, onPaired = { id ->
                         prefs.edit().putString("conversation_id", id).apply()
                         conversationId = id
                         screen = "chat"
@@ -81,6 +103,81 @@ private fun NexaApp() {
                 }
             }
         }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun DeviceListScreen(api: NexaApi, onAdd: () -> Unit, onOpen: (String) -> Unit, onSignOut: () -> Unit) {
+    var devices by remember { mutableStateOf<List<NexaConversation>>(emptyList()) }
+    var selected by remember { mutableStateOf<NexaConversation?>(null) }
+    var renameTarget by remember { mutableStateOf<NexaConversation?>(null) }
+    var renameText by remember { mutableStateOf("") }
+    var feedback by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) {
+        while (true) {
+            runCatching { api.getConversations() }.onSuccess { devices = it }.onFailure { feedback = it.message }
+            delay(5000)
+        }
+    }
+    Column(Modifier.fillMaxSize().background(Canvas).padding(20.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Nexa", color = Ink, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold)
+                Text("Your connected devices", color = Muted, fontSize = 12.sp)
+            }
+            TextButton(onClick = onSignOut) { Text("Sign out", color = Muted) }
+        }
+        Spacer(Modifier.height(18.dp))
+        Button(onClick = onAdd, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(8.dp)); Text("Add device") }
+        Spacer(Modifier.height(16.dp))
+        if (devices.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(Icons.Rounded.WifiTethering, null, tint = Violet, modifier = Modifier.size(48.dp))
+                    Spacer(Modifier.height(10.dp))
+                    Text("No paired devices yet", color = Ink, fontWeight = FontWeight.Bold)
+                    Text("Add another device to start chatting.", color = Muted, fontSize = 12.sp)
+                }
+            }
+        } else {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(devices, key = { it.conversationId }) { device ->
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color.White)
+                        .combinedClickable(onClick = { onOpen(device.conversationId) }, onLongClick = { selected = device })
+                        .padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(42.dp).clip(CircleShape).background(Color(0xFFE9E8FF)), contentAlignment = Alignment.Center) {
+                            Text(device.peerName.take(1).uppercase(), color = Violet, fontWeight = FontWeight.Bold)
+                        }
+                        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                            Text(device.peerName, color = Ink, fontWeight = FontWeight.Bold)
+                            Text(if (device.online) "Online" else if (device.lastSeenAt > 0) "Last seen " + java.text.DateFormat.getDateTimeInstance().format(java.util.Date(device.lastSeenAt)) else "Offline", color = if (device.online) Color(0xFF249E7C) else Muted, fontSize = 11.sp)
+                        }
+                        Text("›", color = Violet, fontSize = 25.sp)
+                    }
+                }
+            }
+        }
+        feedback?.let { Text(it, color = Color(0xFFB94D4D), fontSize = 11.sp) }
+    }
+    selected?.let { device ->
+        AlertDialog(onDismissRequest = { selected = null }, title = { Text(device.peerName) },
+            text = { Text("Manage this paired device.") },
+            confirmButton = {
+                Column {
+                    TextButton(onClick = { renameTarget = device; renameText = device.peerName; selected = null }) { Text("Rename device") }
+                    TextButton(onClick = { scope.launch { runCatching { api.clearChat(device.conversationId) }.onSuccess { feedback = "Chat history deleted" }.onFailure { feedback = it.message }; selected = null } }) { Text("Delete chat history") }
+                    TextButton(onClick = { scope.launch { runCatching { api.removePairedDevice(device.conversationId) }.onSuccess { devices = devices.filterNot { it.conversationId == device.conversationId }; feedback = "Device removed" }.onFailure { feedback = it.message }; selected = null } }) { Text("Remove paired device", color = Color.Red) }
+                }
+            },
+            dismissButton = { TextButton(onClick = { selected = null }) { Text("Cancel") } })
+    }
+    renameTarget?.let { device ->
+        AlertDialog(onDismissRequest = { renameTarget = null }, title = { Text("Rename chat") },
+            text = { OutlinedTextField(renameText, { renameText = it }, label = { Text("Device name") }, singleLine = true) },
+            confirmButton = { TextButton(onClick = { scope.launch { runCatching { api.renameChatDevice(device.conversationId, renameText) }.onSuccess { feedback = "Name updated" }.onFailure { feedback = it.message }; renameTarget = null } }) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { renameTarget = null }) { Text("Cancel") } })
     }
 }
 
@@ -189,6 +286,7 @@ private fun PairScreen(api: NexaApi, onPaired: (String) -> Unit) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ChatScreen(api: NexaApi, conversationId: String, onBack: () -> Unit) {
     var draft by remember { mutableStateOf("") }
@@ -200,6 +298,18 @@ private fun ChatScreen(api: NexaApi, conversationId: String, onBack: () -> Unit)
     val ownDeviceId = remember { context.getSharedPreferences("nexa_session", Context.MODE_PRIVATE).getString("device_id", null) }
     var transferStatus by remember { mutableStateOf<String?>(null) }
     var pendingDownload by remember { mutableStateOf<Pair<String, ByteArray>?>(null) }
+    var peerStatus by remember { mutableStateOf<NexaPeerStatus?>(null) }
+    var selectedMessage by remember { mutableStateOf<NexaMessage?>(null) }
+    var editingMessage by remember { mutableStateOf<NexaMessage?>(null) }
+    var editText by remember { mutableStateOf("") }
+    val notifiedMessages = remember { mutableSetOf<String>() }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var appVisible by remember { mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event -> appVisible = event == Lifecycle.Event.ON_RESUME }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     val saveFile = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         val pending = pendingDownload
         if (uri != null && pending != null) runCatching {
@@ -225,19 +335,33 @@ private fun ChatScreen(api: NexaApi, conversationId: String, onBack: () -> Unit)
     }
 
     LaunchedEffect(conversationId) {
-        var cursor = 0L
-        var cursorId = ""
         while (true) {
-            runCatching { api.getMessages(conversationId, cursor, cursorId) }
-                .onSuccess { incoming ->
-                    if (incoming.isNotEmpty()) {
-                        messages = (messages + incoming).distinctBy { it.id }.sortedWith(compareBy<NexaMessage> { it.createdAt }.thenBy { it.id })
-                        val last = incoming.maxWithOrNull(compareBy<NexaMessage> { it.createdAt }.thenBy { it.id })
-                        if (last != null) { cursor = last.createdAt; cursorId = last.id }
+            runCatching {
+                val incoming = api.getMessages(conversationId, 0L, "")
+                val peer = api.getPeerStatus(conversationId)
+                incoming to peer
+            }.onSuccess { (incoming, peer) ->
+                val previousIds = messages.map { it.id }.toSet()
+                val newIncoming = incoming.filter { it.senderDeviceId != ownDeviceId && it.id !in previousIds && it.deletedAt == null }
+                messages = incoming
+                if (!appVisible) {
+                    newIncoming.forEach { item ->
+                        if (notifiedMessages.add(item.id)) {
+                            val notification = Notification.Builder(context, "nexa_messages")
+                                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                                .setContentTitle("New message on Nexa")
+                                .setContentText(item.body.ifBlank { item.attachmentName ?: "New attachment" })
+                                .setAutoCancel(true)
+                                .build()
+                            context.getSystemService(NotificationManager::class.java).notify(item.id.hashCode(), notification)
+                        }
                     }
-                    error = null
-                }.onFailure { error = it.message ?: "Unable to refresh messages" }
-            delay(2200)
+                }
+                peerStatus = peer
+                if (incoming.any { it.senderDeviceId != ownDeviceId && it.readAt == null && it.deletedAt == null }) runCatching { api.markRead(conversationId) }
+                error = null
+            }.onFailure { error = it.message ?: "Unable to refresh messages" }
+            delay(1500)
         }
     }
 
@@ -245,8 +369,8 @@ private fun ChatScreen(api: NexaApi, conversationId: String, onBack: () -> Unit)
         Row(Modifier.fillMaxWidth().background(Color.White).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Rounded.ArrowBack, "Back", Modifier.clickable(onClick = onBack), tint = Ink)
             Column(Modifier.weight(1f).padding(start = 14.dp)) {
-                Text("Nexa chat", color = Ink, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                Text(error ?: "Connected · messages sync automatically", color = if (error == null) Color(0xFF299D83) else Color(0xFFCB5656), fontSize = 10.sp)
+                Text(peerStatus?.name ?: "Nexa chat", color = Ink, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text(error ?: if (peerStatus?.online == true) "Online" else if ((peerStatus?.lastSeenAt ?: 0L) > 0) "Last seen " + java.text.DateFormat.getDateTimeInstance().format(java.util.Date(peerStatus!!.lastSeenAt)) else "Offline", color = if (error == null && peerStatus?.online == true) Color(0xFF299D83) else if (error != null) Color(0xFFCB5656) else Muted, fontSize = 10.sp)
             }
             Icon(Icons.Rounded.Lock, null, tint = Violet)
         }
@@ -254,8 +378,12 @@ private fun ChatScreen(api: NexaApi, conversationId: String, onBack: () -> Unit)
             items(messages, key = { it.id }) { item ->
                 val mine = ownDeviceId != null && item.senderDeviceId == ownDeviceId
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
-                    Column(Modifier.widthIn(max = 290.dp).clip(RoundedCornerShape(17.dp)).background(if (mine) Violet else Color.White).padding(horizontal = 15.dp, vertical = 11.dp)) {
-                        if (item.attachmentId != null && item.attachmentName != null) {
+                    Column(Modifier.widthIn(max = 290.dp).clip(RoundedCornerShape(17.dp)).background(if (mine) Violet else Color.White)
+                        .combinedClickable(onClick = {}, onLongClick = { if (mine && item.deletedAt == null) selectedMessage = item })
+                        .padding(horizontal = 15.dp, vertical = 11.dp)) {
+                        if (item.deletedAt != null) {
+                            Text("This message was deleted", color = if (mine) Color.White.copy(.75f) else Muted, fontSize = 13.sp)
+                        } else if (item.attachmentId != null && item.attachmentName != null) {
                             Text("📎 ${item.attachmentName}", color = if (mine) Color.White else Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                             TextButton(onClick = {
                                 scope.launch {
@@ -266,6 +394,10 @@ private fun ChatScreen(api: NexaApi, conversationId: String, onBack: () -> Unit)
                                 }
                             }) { Text("Download", color = if (mine) Color.White else Violet) }
                         } else Text(item.body, color = if (mine) Color.White else Ink, fontSize = 14.sp)
+                        if (mine && item.deletedAt == null) {
+                            val receipt = when { item.readAt != null -> "✓✓"; item.deliveredAt != null -> "✓✓"; else -> "✓" }
+                            Text(receipt + if (item.editedAt != null) " · Edited" else "", color = if (item.readAt != null) Cyan else if (mine) Color.White.copy(.72f) else Muted, fontSize = 9.sp, modifier = Modifier.align(Alignment.End))
+                        }
                     }
                 }
             }
@@ -288,4 +420,24 @@ private fun ChatScreen(api: NexaApi, conversationId: String, onBack: () -> Unit)
             }.padding(12.dp))
         }
     }
+    selectedMessage?.let { message ->
+        AlertDialog(onDismissRequest = { selectedMessage = null },
+            title = { Text("Message options") },
+            text = { Text("Edit or delete this message for both devices.") },
+            confirmButton = {
+                Column {
+                    TextButton(onClick = { editingMessage = message; editText = message.body; selectedMessage = null }) { Text("Edit message") }
+                    TextButton(onClick = { scope.launch { runCatching { api.deleteMessage(conversationId, message.id) }.onFailure { error = it.message }; selectedMessage = null } }) { Text("Delete for everyone", color = Color.Red) }
+                }
+            },
+            dismissButton = { TextButton(onClick = { selectedMessage = null }) { Text("Cancel") } })
+    }
+    editingMessage?.let { message ->
+        AlertDialog(onDismissRequest = { editingMessage = null },
+            title = { Text("Edit message") },
+            text = { OutlinedTextField(editText, { editText = it }, label = { Text("Message") }) },
+            confirmButton = { TextButton(onClick = { scope.launch { runCatching { api.editMessage(conversationId, message.id, editText) }.onFailure { error = it.message }; editingMessage = null } }) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { editingMessage = null }) { Text("Cancel") } })
+    }
+
 }

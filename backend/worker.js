@@ -1,7 +1,7 @@
 const CORS = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Methods": "GET,POST,PUT,OPTIONS",
-  "Access-Control-Allow-Headers": "Authorization,Content-Type",
+  "Access-Control-Allow-Methods": "GET,POST,PUT,PATCH,DELETE,OPTIONS",
+  "Access-Control-Allow-Headers": "Authorization,Content-Type,X-HTTP-Method-Override",
   "Access-Control-Max-Age": "86400"
 };
 
@@ -48,7 +48,7 @@ async function authenticate(request, db) {
   if (!device) return null;
   const now = Date.now();
   await db.prepare("UPDATE devices SET last_seen_at = ? WHERE id = ? AND last_seen_at < ?")
-    .bind(now, device.id, now - 60_000).run();
+    .bind(now, device.id, now - 15_000).run();
   return device.id;
 }
 async function isMember(db, conversationId, deviceId) {
@@ -62,6 +62,7 @@ export default {
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
     const url = new URL(request.url);
     const path = url.pathname.replace(/\/+$/, "") || "/";
+    const method = request.headers.get("X-HTTP-Method-Override") || request.method;
     const db = env.DB;
 
     try {
@@ -145,6 +146,129 @@ export default {
         return json({ status: row.conversationId ? "paired" : "waiting", conversationId: row.conversationId || null, expiresAt: row.expiresAt });
       }
 
+      // Conversation and device management
+      if (request.method === "GET" && path === "/v1/conversations") {
+        const rows = await db.prepare(`
+          SELECT c.id AS conversationId, c.created_at AS createdAt,
+            peer.id AS peerDeviceId, COALESCE(cm.peer_alias, peer.name, 'Nexa device') AS peerName,
+            peer.last_seen_at AS lastSeenAt,
+            CASE WHEN peer.last_seen_at >= ? THEN 1 ELSE 0 END AS online
+          FROM conversation_members mine
+          JOIN conversations c ON c.id = mine.conversation_id
+          JOIN conversation_members other ON other.conversation_id = c.id AND other.device_id <> mine.device_id
+          JOIN devices peer ON peer.id = other.device_id
+          LEFT JOIN conversation_members cm ON cm.conversation_id = c.id AND cm.device_id = mine.device_id
+          WHERE mine.device_id = ?
+          ORDER BY c.created_at DESC
+        `).bind(Date.now() - 45_000, deviceId).all();
+        return json({ conversations: rows.results || [] });
+      }
+
+      const conversationStatus = path.match(/^\/v1\/conversations\/([0-9a-f-]+)\/status$/i);
+      if (conversationStatus && request.method === "GET") {
+        const conversationId = conversationStatus[1];
+        if (!(await isMember(db, conversationId, deviceId))) return error("Conversation not found.", 404);
+        const peer = await db.prepare(`
+          SELECT d.id AS deviceId, COALESCE(mine.peer_alias, d.name, 'Nexa device') AS name,
+            d.last_seen_at AS lastSeenAt,
+            CASE WHEN d.last_seen_at >= ? THEN 1 ELSE 0 END AS online
+          FROM conversation_members mine
+          JOIN conversation_members other ON other.conversation_id = mine.conversation_id AND other.device_id <> mine.device_id
+          JOIN devices d ON d.id = other.device_id
+          WHERE mine.conversation_id = ? AND mine.device_id = ?
+          LIMIT 1
+        `).bind(Date.now() - 45_000, conversationId, deviceId).first();
+        return json({ peer: peer || null });
+      }
+
+      const renameMatch = path.match(/^\/v1\/conversations\/([0-9a-f-]+)\/peer-alias$/i);
+      if (renameMatch && method === "PATCH") {
+        const conversationId = renameMatch[1];
+        if (!(await isMember(db, conversationId, deviceId))) return error("Conversation not found.", 404);
+        const body = await request.json().catch(() => null);
+        const alias = String(body?.name || "").trim().slice(0, 60);
+        if (!alias) return error("Enter a device name.");
+        await db.prepare("UPDATE conversation_members SET peer_alias = ? WHERE conversation_id = ? AND device_id = ?")
+          .bind(alias, conversationId, deviceId).run();
+        return json({ updated: true, name: alias });
+      }
+
+      const clearConversation = path.match(/^\/v1\/conversations\/([0-9a-f-]+)\/clear$/i);
+      if (clearConversation && request.method === "POST") {
+        const conversationId = clearConversation[1];
+        if (!(await isMember(db, conversationId, deviceId))) return error("Conversation not found.", 404);
+        await db.batch([
+          db.prepare("DELETE FROM attachment_chunks WHERE attachment_id IN (SELECT id FROM attachments WHERE conversation_id = ?)").bind(conversationId),
+          db.prepare("DELETE FROM attachments WHERE conversation_id = ?").bind(conversationId),
+          db.prepare("DELETE FROM messages WHERE conversation_id = ?").bind(conversationId)
+        ]);
+        return json({ cleared: true, conversationId });
+      }
+
+      const deleteConversation = path.match(/^\/v1\/conversations\/([0-9a-f-]+)$/i);
+      if (deleteConversation && request.method === "DELETE") {
+        const conversationId = deleteConversation[1];
+        if (!(await isMember(db, conversationId, deviceId))) return error("Conversation not found.", 404);
+        await db.batch([
+          db.prepare("DELETE FROM attachment_chunks WHERE attachment_id IN (SELECT id FROM attachments WHERE conversation_id = ?)").bind(conversationId),
+          db.prepare("DELETE FROM attachments WHERE conversation_id = ?").bind(conversationId),
+          db.prepare("DELETE FROM messages WHERE conversation_id = ?").bind(conversationId),
+          db.prepare("DELETE FROM conversation_members WHERE conversation_id = ?").bind(conversationId),
+          db.prepare("DELETE FROM conversations WHERE id = ?").bind(conversationId)
+        ]);
+        return json({ deleted: true, conversationId });
+      }
+
+      const removePeer = path.match(/^\/v1\/conversations\/([0-9a-f-]+)\/device$/i);
+      if (removePeer && request.method === "DELETE") {
+        const conversationId = removePeer[1];
+        if (!(await isMember(db, conversationId, deviceId))) return error("Conversation not found.", 404);
+        const peer = await db.prepare("SELECT device_id AS deviceId FROM conversation_members WHERE conversation_id = ? AND device_id <> ? LIMIT 1")
+          .bind(conversationId, deviceId).first();
+        if (!peer) return error("No paired device found.", 404);
+        await db.batch([
+          db.prepare("DELETE FROM attachment_chunks WHERE attachment_id IN (SELECT id FROM attachments WHERE conversation_id = ?)").bind(conversationId),
+          db.prepare("DELETE FROM attachments WHERE conversation_id = ?").bind(conversationId),
+          db.prepare("DELETE FROM messages WHERE conversation_id = ?").bind(conversationId),
+          db.prepare("DELETE FROM conversation_members WHERE conversation_id = ?").bind(conversationId),
+          db.prepare("DELETE FROM conversations WHERE id = ?").bind(conversationId)
+        ]);
+        return json({ removed: true, peerDeviceId: peer.deviceId });
+      }
+
+      const messageAction = path.match(/^\/v1\/conversations\/([0-9a-f-]+)\/messages\/([0-9a-f-]+)$/i);
+      if (messageAction && (method === "PATCH" || method === "DELETE")) {
+        const conversationId = messageAction[1], messageId = messageAction[2];
+        if (!(await isMember(db, conversationId, deviceId))) return error("Conversation not found.", 404);
+        const message = await db.prepare("SELECT id, sender_device_id AS senderDeviceId, deleted_at AS deletedAt FROM messages WHERE id = ? AND conversation_id = ?")
+          .bind(messageId, conversationId).first();
+        if (!message) return error("Message not found.", 404);
+        if (message.senderDeviceId !== deviceId) return error("You can only change your own messages.", 403);
+        if (message.deletedAt != null) return error("This message was already deleted.", 409);
+        const now = Date.now();
+        if (method === "DELETE") {
+          await db.prepare("UPDATE messages SET body = '', deleted_at = ?, updated_at = ? WHERE id = ?")
+            .bind(now, now, messageId).run();
+          return json({ deleted: true, messageId, deletedAt: now });
+        }
+        const body = await request.json().catch(() => null);
+        const text = typeof body?.body === "string" ? body.body.trim() : "";
+        if (!text || text.length > 4000) return error("Message must contain 1 to 4000 characters.");
+        await db.prepare("UPDATE messages SET body = ?, edited_at = ?, updated_at = ? WHERE id = ?")
+          .bind(text, now, now, messageId).run();
+        return json({ updated: true, messageId, body: text, editedAt: now });
+      }
+
+      const markRead = path.match(/^\/v1\/conversations\/([0-9a-f-]+)\/read$/i);
+      if (markRead && request.method === "POST") {
+        const conversationId = markRead[1];
+        if (!(await isMember(db, conversationId, deviceId))) return error("Conversation not found.", 404);
+        const now = Date.now();
+        await db.prepare("UPDATE messages SET read_at = ?, updated_at = ? WHERE conversation_id = ? AND sender_device_id <> ? AND read_at IS NULL AND deleted_at IS NULL")
+          .bind(now, now, conversationId, deviceId).run();
+        return json({ read: true, readAt: now });
+      }
+
       const attachmentStart = path.match(/^\/v1\/conversations\/([0-9a-f-]+)\/attachments$/i);
       if (attachmentStart && request.method === "POST") {
         const conversationId = attachmentStart[1];
@@ -173,8 +297,8 @@ export default {
         if (attachment.senderDeviceId !== deviceId) return error("Only the sender can complete this attachment.", 403);
         const uploaded = await db.prepare("SELECT COUNT(*) AS total FROM attachment_chunks WHERE attachment_id = ?").bind(attachmentId).first();
         if ((uploaded?.total || 0) !== attachment.chunkCount) return error("Attachment upload is incomplete.", 409);
-        await db.prepare("INSERT INTO messages (id, conversation_id, sender_device_id, client_message_id, body, created_at, attachment_id) VALUES (?, ?, ?, ?, '', ?, ?) ON CONFLICT(sender_device_id, client_message_id) DO NOTHING")
-          .bind(crypto.randomUUID(), attachment.conversationId, deviceId, attachment.clientMessageId, attachment.createdAt, attachmentId).run();
+        await db.prepare("INSERT INTO messages (id, conversation_id, sender_device_id, client_message_id, body, created_at, attachment_id, updated_at) VALUES (?, ?, ?, ?, '', ?, ?, ?) ON CONFLICT(sender_device_id, client_message_id) DO NOTHING")
+          .bind(crypto.randomUUID(), attachment.conversationId, deviceId, attachment.clientMessageId, attachment.createdAt, attachmentId, attachment.createdAt).run();
         return json({ completed: true, attachmentId });
       }
 
@@ -206,11 +330,13 @@ export default {
         if (!(await isMember(db, conversationId, deviceId))) return error("Conversation not found.", 404);
 
         if (request.method === "GET") {
+          await db.prepare("UPDATE messages SET delivered_at = COALESCE(delivered_at, ?), updated_at = CASE WHEN delivered_at IS NULL THEN ? ELSE updated_at END WHERE conversation_id = ? AND sender_device_id <> ? AND deleted_at IS NULL")
+            .bind(Date.now(), Date.now(), conversationId, deviceId).run();
           const after = Math.max(0, Number(url.searchParams.get("after") || 0));
           const afterId = String(url.searchParams.get("afterId") || "");
           const limit = Math.min(100, Math.max(1, Number(url.searchParams.get("limit") || 50)));
           const result = await db.prepare(
-            "SELECT m.id, m.sender_device_id AS senderDeviceId, m.client_message_id AS clientMessageId, m.body, m.created_at AS createdAt, a.id AS attachmentId, a.file_name AS attachmentName, a.mime_type AS attachmentMimeType, a.file_size AS attachmentSize, a.chunk_count AS attachmentChunkCount FROM messages m LEFT JOIN attachments a ON a.id = m.attachment_id WHERE m.conversation_id = ? AND (m.created_at > ? OR (m.created_at = ? AND m.id > ?)) ORDER BY m.created_at ASC, m.id ASC LIMIT ?"
+            "SELECT m.id, m.sender_device_id AS senderDeviceId, m.client_message_id AS clientMessageId, m.body, m.created_at AS createdAt, m.edited_at AS editedAt, m.deleted_at AS deletedAt, m.delivered_at AS deliveredAt, m.read_at AS readAt, a.id AS attachmentId, a.file_name AS attachmentName, a.mime_type AS attachmentMimeType, a.file_size AS attachmentSize, a.chunk_count AS attachmentChunkCount FROM messages m LEFT JOIN attachments a ON a.id = m.attachment_id WHERE m.conversation_id = ? AND (m.created_at > ? OR (m.created_at = ? AND m.id > ?)) ORDER BY m.created_at ASC, m.id ASC LIMIT ?"
           ).bind(conversationId, after, after, afterId, limit).all();
           return json({ messages: result.results || [] });
         }
@@ -223,11 +349,16 @@ export default {
           if (!/^[a-zA-Z0-9_-]{8,80}$/.test(clientMessageId)) return error("Invalid client message ID.");
           const id = crypto.randomUUID();
           const now = Date.now();
+          const peer = await db.prepare("SELECT d.last_seen_at AS lastSeenAt FROM conversation_members cm JOIN devices d ON d.id = cm.device_id WHERE cm.conversation_id = ? AND cm.device_id <> ? LIMIT 1")
+            .bind(conversationId, deviceId).first();
+          const deliveredAt = peer && peer.lastSeenAt >= now - 45_000 ? now : null;
+          const latest = await db.prepare("SELECT MAX(created_at) AS latest FROM messages WHERE conversation_id = ?").bind(conversationId).first();
+          const createdAt = Math.max(now, Number(latest?.latest || 0) + 1);
           await db.prepare(
-            "INSERT INTO messages (id, conversation_id, sender_device_id, client_message_id, body, created_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(sender_device_id, client_message_id) DO NOTHING"
-          ).bind(id, conversationId, deviceId, clientMessageId, text, now).run();
+            "INSERT INTO messages (id, conversation_id, sender_device_id, client_message_id, body, created_at, updated_at, delivered_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(sender_device_id, client_message_id) DO NOTHING"
+          ).bind(id, conversationId, deviceId, clientMessageId, text, createdAt, createdAt, deliveredAt).run();
           const saved = await db.prepare(
-            "SELECT id, sender_device_id AS senderDeviceId, client_message_id AS clientMessageId, body, created_at AS createdAt FROM messages WHERE sender_device_id = ? AND client_message_id = ?"
+            "SELECT id, sender_device_id AS senderDeviceId, client_message_id AS clientMessageId, body, created_at AS createdAt, edited_at AS editedAt, deleted_at AS deletedAt, delivered_at AS deliveredAt, read_at AS readAt FROM messages WHERE sender_device_id = ? AND client_message_id = ?"
           ).bind(deviceId, clientMessageId).first();
           return json({ message: saved }, 201);
         }
