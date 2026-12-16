@@ -150,10 +150,11 @@ export default {
 
         if (request.method === "GET") {
           const after = Math.max(0, Number(url.searchParams.get("after") || 0));
+          const afterId = String(url.searchParams.get("afterId") || "");
           const limit = Math.min(100, Math.max(1, Number(url.searchParams.get("limit") || 50)));
           const result = await db.prepare(
-            "SELECT id, sender_device_id AS senderDeviceId, client_message_id AS clientMessageId, body, created_at AS createdAt FROM messages WHERE conversation_id = ? AND created_at > ? ORDER BY created_at ASC LIMIT ?"
-          ).bind(conversationId, after, limit).all();
+            "SELECT id, sender_device_id AS senderDeviceId, client_message_id AS clientMessageId, body, created_at AS createdAt FROM messages WHERE conversation_id = ? AND (created_at > ? OR (created_at = ? AND id > ?)) ORDER BY created_at ASC, id ASC LIMIT ?"
+          ).bind(conversationId, after, after, afterId, limit).all();
           return json({ messages: result.results || [] });
         }
 
