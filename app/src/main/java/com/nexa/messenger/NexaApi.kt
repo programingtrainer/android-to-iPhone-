@@ -123,6 +123,7 @@ class NexaApi(context: Context) {
             val end = minOf(data.size, start + chunkSize)
             requestBytes("PUT", "/v1/attachments/$id/chunks/$index", data.copyOfRange(start, end))
         }
+        request("POST", "/v1/attachments/$id/complete", JSONObject())
     }
 
     suspend fun downloadAttachment(message: NexaMessage): ByteArray = withContext(Dispatchers.IO) {
