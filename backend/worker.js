@@ -1,0 +1,166 @@
+const CORS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET,POST,OPTIONS",
+  "Access-Control-Allow-Headers": "Authorization,Content-Type",
+  "Access-Control-Max-Age": "86400"
+};
+
+const json = (data, status = 200) => new Response(JSON.stringify(data), {
+  status,
+  headers: { "Content-Type": "application/json; charset=utf-8", ...CORS }
+});
+const error = (message, status = 400) => json({ error: message }, status);
+const encoder = new TextEncoder();
+
+async function sha256(value) {
+  const digest = await crypto.subtle.digest("SHA-256", encoder.encode(value));
+  return [...new Uint8Array(digest)].map(x => x.toString(16).padStart(2, "0")).join("");
+}
+function randomHex(bytes = 32) {
+  const data = crypto.getRandomValues(new Uint8Array(bytes));
+  return [...data].map(x => x.toString(16).padStart(2, "0")).join("");
+}
+function getIp(request) {
+  return request.headers.get("CF-Connecting-IP") || "unknown";
+}
+async function rateLimit(db, key, maxHits, windowMs) {
+  const now = Date.now();
+  const start = Math.floor(now / windowMs) * windowMs;
+  await db.prepare(`
+    INSERT INTO rate_limits (bucket_key, window_started_at, hits)
+    VALUES (?, ?, 1)
+    ON CONFLICT(bucket_key) DO UPDATE SET
+      window_started_at = excluded.window_started_at,
+      hits = CASE WHEN rate_limits.window_started_at = excluded.window_started_at
+        THEN rate_limits.hits + 1 ELSE 1 END
+  `).bind(key, start).run();
+  const row = await db.prepare("SELECT hits FROM rate_limits WHERE bucket_key = ?")
+    .bind(key).first();
+  return (row?.hits || 0) <= maxHits;
+}
+async function authenticate(request, db) {
+  const header = request.headers.get("Authorization") || "";
+  const token = header.startsWith("Bearer ") ? header.slice(7) : "";
+  if (!/^[a-f0-9]{64}$/.test(token)) return null;
+  const tokenHash = await sha256(token);
+  const device = await db.prepare("SELECT id FROM devices WHERE token_hash = ?")
+    .bind(tokenHash).first();
+  if (!device) return null;
+  await db.prepare("UPDATE devices SET last_seen_at = ? WHERE id = ?")
+    .bind(Date.now(), device.id).run();
+  return device.id;
+}
+async function isMember(db, conversationId, deviceId) {
+  return !!(await db.prepare(
+    "SELECT 1 AS ok FROM conversation_members WHERE conversation_id = ? AND device_id = ?"
+  ).bind(conversationId, deviceId).first());
+}
+
+export default {
+  async fetch(request, env) {
+    if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
+    const url = new URL(request.url);
+    const path = url.pathname.replace(/\/+$/, "") || "/";
+    const db = env.DB;
+
+    try {
+      if (request.method === "GET" && path === "/") {
+        return json({ name: "Nexa API", status: "online", version: "0.1.0" });
+      }
+      if (request.method === "GET" && path === "/health") {
+        const row = await db.prepare("SELECT 1 AS ok").first();
+        return json({ ok: row?.ok === 1, service: "nexa-api" });
+      }
+
+      if (request.method === "POST" && path === "/v1/devices") {
+        if (!(await rateLimit(db, "register:" + getIp(request), 10, 60 * 60 * 1000)))
+          return error("Too many registration attempts. Try again later.", 429);
+        const id = crypto.randomUUID();
+        const token = randomHex(32);
+        const now = Date.now();
+        await db.prepare(
+          "INSERT INTO devices (id, token_hash, created_at, last_seen_at) VALUES (?, ?, ?, ?)"
+        ).bind(id, await sha256(token), now, now).run();
+        return json({ deviceId: id, token, createdAt: now }, 201);
+      }
+
+      const deviceId = await authenticate(request, db);
+      if (!deviceId) return error("A valid device session is required.", 401);
+
+      if (request.method === "POST" && path === "/v1/pairing-codes") {
+        if (!(await rateLimit(db, "create-code:" + deviceId, 10, 60 * 60 * 1000)))
+          return error("Too many codes created. Try again later.", 429);
+        const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, "0");
+        const now = Date.now();
+        const expiresAt = now + 5 * 60 * 1000;
+        const codeHash = await sha256(code);
+        await db.prepare(
+          "INSERT INTO pairing_codes (code_hash, creator_device_id, expires_at, created_at) VALUES (?, ?, ?, ?)"
+        ).bind(codeHash, deviceId, expiresAt, now).run();
+        return json({ code, expiresAt, expiresInSeconds: 300 }, 201);
+      }
+
+      if (request.method === "POST" && path === "/v1/pairing-codes/claim") {
+        if (!(await rateLimit(db, "claim:" + getIp(request), 15, 5 * 60 * 1000)))
+          return error("Too many attempts. Try again later.", 429);
+        const body = await request.json().catch(() => null);
+        const code = String(body?.code || "").replace(/\s/g, "");
+        if (!/^\d{6}$/.test(code)) return error("Enter a valid six-digit code.");
+        const codeHash = await sha256(code);
+        const now = Date.now();
+        const claimed = await db.prepare(
+          "UPDATE pairing_codes SET used_at = ? WHERE code_hash = ? AND used_at IS NULL AND expires_at > ? RETURNING creator_device_id"
+        ).bind(now, codeHash, now).first();
+        if (!claimed) return error("This code is invalid, expired, or already used.", 410);
+        if (claimed.creator_device_id === deviceId) return error("A device cannot pair with itself.");
+        const conversationId = crypto.randomUUID();
+        await db.prepare("INSERT INTO conversations (id, created_at) VALUES (?, ?)")
+          .bind(conversationId, now).run();
+        await db.batch([
+          db.prepare("INSERT INTO conversation_members (conversation_id, device_id) VALUES (?, ?)")
+            .bind(conversationId, claimed.creator_device_id),
+          db.prepare("INSERT INTO conversation_members (conversation_id, device_id) VALUES (?, ?)")
+            .bind(conversationId, deviceId)
+        ]);
+        return json({ conversationId, paired: true, createdAt: now }, 201);
+      }
+
+      const messagesMatch = path.match(/^\/v1\/conversations\/([0-9a-f-]+)\/messages$/i);
+      if (messagesMatch) {
+        const conversationId = messagesMatch[1];
+        if (!(await isMember(db, conversationId, deviceId))) return error("Conversation not found.", 404);
+
+        if (request.method === "GET") {
+          const after = Math.max(0, Number(url.searchParams.get("after") || 0));
+          const limit = Math.min(100, Math.max(1, Number(url.searchParams.get("limit") || 50)));
+          const result = await db.prepare(
+            "SELECT id, sender_device_id AS senderDeviceId, client_message_id AS clientMessageId, body, created_at AS createdAt FROM messages WHERE conversation_id = ? AND created_at > ? ORDER BY created_at ASC LIMIT ?"
+          ).bind(conversationId, after, limit).all();
+          return json({ messages: result.results || [] });
+        }
+
+        if (request.method === "POST") {
+          const body = await request.json().catch(() => null);
+          const text = typeof body?.body === "string" ? body.body.trim() : "";
+          const clientMessageId = String(body?.clientMessageId || "");
+          if (!text || text.length > 4000) return error("Message must contain 1 to 4000 characters.");
+          if (!/^[a-zA-Z0-9_-]{8,80}$/.test(clientMessageId)) return error("Invalid client message ID.");
+          const id = crypto.randomUUID();
+          const now = Date.now();
+          await db.prepare(
+            "INSERT INTO messages (id, conversation_id, sender_device_id, client_message_id, body, created_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(sender_device_id, client_message_id) DO NOTHING"
+          ).bind(id, conversationId, deviceId, clientMessageId, text, now).run();
+          const saved = await db.prepare(
+            "SELECT id, sender_device_id AS senderDeviceId, client_message_id AS clientMessageId, body, created_at AS createdAt FROM messages WHERE sender_device_id = ? AND client_message_id = ?"
+          ).bind(deviceId, clientMessageId).first();
+          return json({ message: saved }, 201);
+        }
+      }
+
+      return error("Route not found.", 404);
+    } catch (err) {
+      console.error("Nexa API error:", err instanceof Error ? err.message : "unknown");
+      return error("Internal server error.", 500);
+    }
+  }
+};
