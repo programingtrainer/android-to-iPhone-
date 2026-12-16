@@ -195,14 +195,16 @@ private fun ChatScreen(api: NexaApi, conversationId: String, onBack: () -> Unit)
     val ownDeviceId = remember { context.getSharedPreferences("nexa_session", Context.MODE_PRIVATE).getString("device_id", null) }
 
     LaunchedEffect(conversationId) {
+        var cursor = 0L
         while (true) {
-            runCatching {
-                val cursor = messages.maxOfOrNull { it.createdAt } ?: 0L
-                api.getMessages(conversationId, cursor)
-            }.onSuccess { incoming ->
-                if (incoming.isNotEmpty()) messages = (messages + incoming).distinctBy { it.id }.sortedBy { it.createdAt }
-                error = null
-            }.onFailure { error = it.message ?: "Unable to refresh messages" }
+            runCatching { api.getMessages(conversationId, cursor) }
+                .onSuccess { incoming ->
+                    if (incoming.isNotEmpty()) {
+                        messages = (messages + incoming).distinctBy { it.id }.sortedBy { it.createdAt }
+                        cursor = maxOf(cursor, incoming.maxOf { it.createdAt })
+                    }
+                    error = null
+                }.onFailure { error = it.message ?: "Unable to refresh messages" }
             delay(2200)
         }
     }
