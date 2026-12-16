@@ -176,7 +176,7 @@ export default {
         return json({ completed: true, attachmentId });
       }
 
-      const chunkMatch = path.match(/^\/v1\/attachments\/([0-9a-f-]+)\/chunks\/(\\d+)$/i);
+      const chunkMatch = path.match(/^\/v1\/attachments\/([0-9a-f-]+)\/chunks\/(\d+)$/i);
       if (chunkMatch) {
         const attachmentId = chunkMatch[1], index = Number(chunkMatch[2]);
         const attachment = await db.prepare("SELECT id, conversation_id AS conversationId, sender_device_id AS senderDeviceId, file_size AS fileSize, chunk_size AS chunkSize, chunk_count AS chunkCount FROM attachments WHERE id = ?").bind(attachmentId).first();
