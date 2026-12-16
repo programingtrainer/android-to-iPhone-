@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#080d1c">
+  <meta name="description" content="Nexa — private device-to-device chat">
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="./icon.svg">
+  <link rel="stylesheet" href="./styles.css">
+  <title>Nexa</title>
+</head>
+<body>
+  <div class="ambient ambient-one"></div><div class="ambient ambient-two"></div>
+  <main class="shell">
+    <header class="topbar">
+      <a class="brand" href="./" aria-label="Nexa home"><span class="brand-mark"><span></span><i></i></span><span>Nexa</span></a>
+      <div class="top-actions"><span class="connection"><i id="connectionDot"></i><b id="connectionText">Connecting</b></span><button id="installBtn" class="icon-button hidden" aria-label="Install Nexa">＋</button></div>
+    </header>
+
+    <section id="welcome" class="welcome view">
+      <div class="hero-copy">
+        <div class="eyebrow"><span class="spark"></span> YOUR DEVICES, CONNECTED</div>
+        <h1>Messages that<br><em>move with you.</em></h1>
+        <p>Pair your iPad with your Android device and keep your conversation in sync.</p>
+        <div class="feature-row"><span>✦ Simple pairing</span><span>✦ File sharing</span><span>✦ Made for your devices</span></div>
+      </div>
+      <div class="pair-card glass">
+        <div class="card-head"><div><span class="step-label">GET STARTED</span><h2>Connect a device</h2></div><div class="device-icon">⌁</div></div>
+        <p class="muted">Choose how you want to connect to your other device.</p>
+        <button id="createCodeBtn" class="primary-button"><span>Create pairing code</span><b>→</b></button>
+        <div class="divider"><span>OR</span></div>
+        <label class="field-label" for="pairCode">Enter a code from your other device</label>
+        <div class="code-entry"><input id="pairCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000 000"><button id="claimBtn" class="secondary-button">Connect</button></div>
+        <div id="pairFeedback" class="feedback" role="status"></div>
+        <div id="generatedCode" class="generated-code hidden"><span>YOUR PAIRING CODE</span><strong id="codeValue">000000</strong><small>Expires in <b id="countdown">05:00</b> · Enter this on your other device</small></div>
+      </div>
+    </section>
+
+    <section id="chat" class="chat-layout view hidden">
+      <aside class="sidebar glass">
+        <div class="sidebar-title"><span class="avatar">N</span><div><b>Nexa Chat</b><small>Connected device</small></div><span class="online-dot"></span></div>
+        <div class="conversation active"><span class="mini-avatar">✦</span><div><b>My devices</b><small id="lastPreview">Your devices are connected</small></div><time>Now</time></div>
+        <div class="sidebar-footer"><span class="secure-icon">⌑</span><span>Connected through Nexa</span></div>
+      </aside>
+      <section class="chat-panel glass">
+        <header class="chat-header"><div class="chat-person"><span class="avatar small">N</span><div><b>My devices</b><small><i class="online-dot"></i> Paired</small></div></div><button id="refreshBtn" class="icon-button" aria-label="Refresh messages">↻</button></header>
+        <div id="messages" class="messages"><div class="empty-chat"><div class="empty-symbol">✧</div><h3>Your conversation starts here</h3><p>Send a message from either device to get started.</p></div></div>
+        <div class="composer-wrap">
+          <div id="filePreview" class="file-preview hidden"></div>
+          <form id="composer" class="composer"><label class="attach-button" for="fileInput" aria-label="Attach a file">＋</label><input id="fileInput" type="file" hidden><textarea id="messageInput" rows="1" maxlength="4000" placeholder="Write a message…"></textarea><button id="sendBtn" class="send-button" aria-label="Send message">↑</button></form>
+          <div class="composer-note"><span>Enter to send · Shift + Enter for a new line</span><span>Up to 25 MB per file</span></div>
+        </div>
+      </section>
+    </section>
+    <footer class="footer"><span>© Nexa</span><span>One conversation. All your devices.</span></footer>
+  </main>
+  <div id="toast" class="toast" role="status"></div>
+  <script src="./app.js" defer></script>
+</body>
+</html>
