@@ -230,7 +230,7 @@ export default {
           db.prepare("DELETE FROM attachment_chunks WHERE attachment_id IN (SELECT id FROM attachments WHERE conversation_id = ?)").bind(conversationId),
           db.prepare("DELETE FROM attachments WHERE conversation_id = ?").bind(conversationId),
           db.prepare("DELETE FROM messages WHERE conversation_id = ?").bind(conversationId),
-          db.prepare("DELETE FROM conversation_members WHERE conversation_id = ? AND device_id = ?").bind(conversationId, peer.deviceId),
+          db.prepare("DELETE FROM conversation_members WHERE conversation_id = ?").bind(conversationId),
           db.prepare("DELETE FROM conversations WHERE id = ?").bind(conversationId)
         ]);
         return json({ removed: true, peerDeviceId: peer.deviceId });
