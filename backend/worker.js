@@ -110,14 +110,16 @@ export default {
         const codeHash = await sha256(code);
         const now = Date.now();
         const existing = await db.prepare(
-          "SELECT creator_device_id FROM pairing_codes WHERE code_hash = ? AND used_at IS NULL AND expires_at > ?"
-        ).bind(codeHash, now).first();
-        if (!existing) return error("This code is invalid, expired, or already used.", 410);
-        if (existing.creator_device_id === deviceId) return error("A device cannot pair with itself.");
+          "SELECT creator_device_id AS creatorDeviceId, used_at AS usedAt, expires_at AS expiresAt FROM pairing_codes WHERE code_hash = ?"
+        ).bind(codeHash).first();
+        if (!existing) return error("Code not found. Check the six digits and try again.", 404);
+        if (existing.usedAt != null) return error("This code has already been used. Create a new code.", 410);
+        if (existing.expiresAt <= now) return error("This code has expired. Create a new code.", 410);
+        if (existing.creatorDeviceId === deviceId) return error("A device cannot pair with itself.");
         const claimed = await db.prepare(
           "UPDATE pairing_codes SET used_at = ? WHERE code_hash = ? AND used_at IS NULL AND expires_at > ? RETURNING creator_device_id"
         ).bind(now, codeHash, now).first();
-        if (!claimed) return error("This code is invalid, expired, or already used.", 410);
+        if (!claimed) return error("This code was just used or expired. Create a new code.", 410);
         const conversationId = crypto.randomUUID();
         await db.prepare("INSERT INTO conversations (id, created_at) VALUES (?, ?)")
           .bind(conversationId, now).run();
