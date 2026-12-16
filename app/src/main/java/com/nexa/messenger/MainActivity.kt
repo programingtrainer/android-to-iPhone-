@@ -19,6 +19,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -101,6 +102,7 @@ private fun NexaApp() {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun DeviceListScreen(api: NexaApi, onAdd: () -> Unit, onOpen: (String) -> Unit, onSignOut: () -> Unit) {
     var devices by remember { mutableStateOf<List<NexaConversation>>(emptyList()) }
@@ -280,6 +282,7 @@ private fun PairScreen(api: NexaApi, onPaired: (String) -> Unit) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ChatScreen(api: NexaApi, conversationId: String, onBack: () -> Unit) {
     var draft by remember { mutableStateOf("") }
