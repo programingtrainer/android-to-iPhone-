@@ -176,4 +176,5 @@ private fun ChatScreen(onBack: () -> Unit) {
     }
 }
 
+@Composable
 private fun Modifier.verticalScrollIfNeeded() = this.verticalScroll(rememberScrollState())
