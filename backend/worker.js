@@ -147,6 +147,7 @@ export default {
       if (attachmentStart && request.method === "POST") {
         const conversationId = attachmentStart[1];
         if (!(await isMember(db, conversationId, deviceId))) return error("Conversation not found.", 404);
+        if (!(await rateLimit(db, "attachment-init:" + deviceId, 20, 60 * 60 * 1000))) return error("Attachment upload limit reached. Try again later.", 429);
         const body = await request.json().catch(() => null);
         const name = String(body?.name || "").trim().slice(0, 180);
         const mime = String(body?.mimeType || "application/octet-stream").slice(0, 120);
@@ -167,10 +168,11 @@ export default {
       const chunkMatch = path.match(/^\/v1\/attachments\/([0-9a-f-]+)\/chunks\/(\\d+)$/i);
       if (chunkMatch) {
         const attachmentId = chunkMatch[1], index = Number(chunkMatch[2]);
-        const attachment = await db.prepare("SELECT id, conversation_id AS conversationId, file_size AS fileSize, chunk_size AS chunkSize, chunk_count AS chunkCount FROM attachments WHERE id = ?").bind(attachmentId).first();
+        const attachment = await db.prepare("SELECT id, conversation_id AS conversationId, sender_device_id AS senderDeviceId, file_size AS fileSize, chunk_size AS chunkSize, chunk_count AS chunkCount FROM attachments WHERE id = ?").bind(attachmentId).first();
         if (!attachment || !(await isMember(db, attachment.conversationId, deviceId))) return error("Attachment not found.", 404);
         if (!Number.isSafeInteger(index) || index < 0 || index >= attachment.chunkCount) return error("Invalid chunk index.");
         if (request.method === "PUT") {
+          if (attachment.senderDeviceId !== deviceId) return error("Only the sender can upload this attachment.", 403);
           const bytes = new Uint8Array(await request.arrayBuffer());
           const expected = Math.min(attachment.chunkSize, attachment.fileSize - index * attachment.chunkSize);
           if (bytes.byteLength !== expected) return error("Chunk size does not match the expected size.");
