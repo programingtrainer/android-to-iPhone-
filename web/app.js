@@ -31,7 +31,7 @@ function setPresence(peer){
  $('peerDot').classList.toggle('offline-dot',!online);
 }
 function switchView(view){show('welcome',view==='pair');show('chat',view==='chat');show('logoutBtn',!!state.token)}
-function saveConversation(id){state.conversationId=id;localStorage.setItem('nexa_conversation_id',id)}
+function saveConversation(id){state.conversationId=id;if(id)localStorage.setItem('nexa_conversation_id',id);else localStorage.removeItem('nexa_conversation_id')}
 function formatTime(ms){return new Date(ms).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}
 function tickStatus(m,mine){
  if(!mine)return '';
