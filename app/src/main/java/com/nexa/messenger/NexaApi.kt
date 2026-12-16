@@ -28,6 +28,7 @@ data class PairingStatus(val status: String, val conversationId: String?)
 
 class NexaApi(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("nexa_session", Context.MODE_PRIVATE)
+    val deviceId: String? get() = prefs.getString("device_id", null)
     private var token: String?
         get() = prefs.getString("device_token_enc", null)?.let { encrypted ->
             runCatching {
@@ -66,6 +67,7 @@ class NexaApi(context: Context) {
         token?.let { return@withContext it }
         val response = request("POST", "/v1/devices", authenticated = false)
         val newToken = response.getString("token")
+        prefs.edit().putString("device_id", response.getString("deviceId")).apply()
         token = newToken
         newToken
     }
