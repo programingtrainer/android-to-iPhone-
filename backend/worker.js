@@ -108,11 +108,15 @@ export default {
         if (!/^\d{6}$/.test(code)) return error("Enter a valid six-digit code.");
         const codeHash = await sha256(code);
         const now = Date.now();
+        const existing = await db.prepare(
+          "SELECT creator_device_id FROM pairing_codes WHERE code_hash = ? AND used_at IS NULL AND expires_at > ?"
+        ).bind(codeHash, now).first();
+        if (!existing) return error("This code is invalid, expired, or already used.", 410);
+        if (existing.creator_device_id === deviceId) return error("A device cannot pair with itself.");
         const claimed = await db.prepare(
           "UPDATE pairing_codes SET used_at = ? WHERE code_hash = ? AND used_at IS NULL AND expires_at > ? RETURNING creator_device_id"
         ).bind(now, codeHash, now).first();
         if (!claimed) return error("This code is invalid, expired, or already used.", 410);
-        if (claimed.creator_device_id === deviceId) return error("A device cannot pair with itself.");
         const conversationId = crypto.randomUUID();
         await db.prepare("INSERT INTO conversations (id, created_at) VALUES (?, ?)")
           .bind(conversationId, now).run();
@@ -123,6 +127,17 @@ export default {
             .bind(conversationId, deviceId)
         ]);
         return json({ conversationId, paired: true, createdAt: now }, 201);
+      }
+
+      if (request.method === "GET" && path === "/v1/pairing-codes/status") {
+        const code = String(url.searchParams.get("code") || "").replace(/\s/g, "");
+        if (!/^\d{6}$/.test(code)) return error("Invalid code.");
+        const row = await db.prepare(
+          "SELECT creator_device_id AS creatorDeviceId, expires_at AS expiresAt, conversation_id AS conversationId FROM pairing_codes WHERE code_hash = ?"
+        ).bind(await sha256(code)).first();
+        if (!row || row.creatorDeviceId !== deviceId) return error("Pairing code not found.", 404);
+        if (!row.conversationId && row.expiresAt <= Date.now()) return json({ status: "expired" });
+        return json({ status: row.conversationId ? "paired" : "waiting", conversationId: row.conversationId || null, expiresAt: row.expiresAt });
       }
 
       const messagesMatch = path.match(/^\/v1\/conversations\/([0-9a-f-]+)\/messages$/i);
