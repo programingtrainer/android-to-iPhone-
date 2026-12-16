@@ -143,7 +143,7 @@ export default {
         return json({ status: row.conversationId ? "paired" : "waiting", conversationId: row.conversationId || null, expiresAt: row.expiresAt });
       }
 
-      const attachmentStart = path.match(/^\\/v1\\/conversations\\/([0-9a-f-]+)\\/attachments$/i);
+      const attachmentStart = path.match(/^\/v1\/conversations\/([0-9a-f-]+)\/attachments$/i);
       if (attachmentStart && request.method === "POST") {
         const conversationId = attachmentStart[1];
         if (!(await isMember(db, conversationId, deviceId))) return error("Conversation not found.", 404);
@@ -164,7 +164,7 @@ export default {
         return json({ attachmentId: id, chunkSize, chunkCount, createdAt: now }, 201);
       }
 
-      const chunkMatch = path.match(/^\\/v1\\/attachments\\/([0-9a-f-]+)\\/chunks\\/(\\d+)$/i);
+      const chunkMatch = path.match(/^\/v1\/attachments\/([0-9a-f-]+)\/chunks\/(\\d+)$/i);
       if (chunkMatch) {
         const attachmentId = chunkMatch[1], index = Number(chunkMatch[2]);
         const attachment = await db.prepare("SELECT id, conversation_id AS conversationId, file_size AS fileSize, chunk_size AS chunkSize, chunk_count AS chunkCount FROM attachments WHERE id = ?").bind(attachmentId).first();
