@@ -21,7 +21,12 @@ data class NexaMessage(
     val senderDeviceId: String,
     val clientMessageId: String,
     val body: String,
-    val createdAt: Long
+    val createdAt: Long,
+    val attachmentId: String? = null,
+    val attachmentName: String? = null,
+    val attachmentMimeType: String? = null,
+    val attachmentSize: Long? = null,
+    val attachmentChunkCount: Int? = null
 )
 
 data class PairingStatus(val status: String, val conversationId: String?)
@@ -104,12 +109,58 @@ class NexaApi(context: Context) {
         (0 until array.length()).map { array.getJSONObject(it).toNexaMessage() }
     }
 
+    suspend fun uploadAttachment(conversationId: String, name: String, mimeType: String, data: ByteArray) = withContext(Dispatchers.IO) {
+        require(data.isNotEmpty() && data.size <= 25 * 1024 * 1024) { "File must be 25 MB or smaller." }
+        ensureDevice()
+        val init = request("POST", "/v1/conversations/$conversationId/attachments",
+            JSONObject().put("name", name).put("mimeType", mimeType).put("size", data.size)
+                .put("clientMessageId", UUID.randomUUID().toString().replace("-", "")))
+        val id = init.getString("attachmentId")
+        val chunkSize = init.getInt("chunkSize")
+        val count = init.getInt("chunkCount")
+        for (index in 0 until count) {
+            val start = index * chunkSize
+            val end = minOf(data.size, start + chunkSize)
+            requestBytes("PUT", "/v1/attachments/$id/chunks/$index", data.copyOfRange(start, end))
+        }
+    }
+
+    suspend fun downloadAttachment(message: NexaMessage): ByteArray = withContext(Dispatchers.IO) {
+        val id = requireNotNull(message.attachmentId)
+        val count = requireNotNull(message.attachmentChunkCount)
+        val output = java.io.ByteArrayOutputStream(message.attachmentSize?.toInt() ?: 0)
+        for (index in 0 until count) output.write(requestBytes("GET", "/v1/attachments/$id/chunks/$index"))
+        output.toByteArray()
+    }
+
+    private fun requestBytes(method: String, path: String, bytes: ByteArray? = null): ByteArray {
+        val connection = (URL(ApiConfig.BASE_URL + path).openConnection() as HttpURLConnection).apply {
+            requestMethod = method
+            connectTimeout = 20_000
+            readTimeout = 60_000
+            setRequestProperty("Accept", "application/octet-stream")
+            token?.let { setRequestProperty("Authorization", "Bearer $it") }
+            if (bytes != null) { doOutput = true; setRequestProperty("Content-Type", "application/octet-stream") }
+        }
+        try {
+            if (bytes != null) connection.outputStream.use { it.write(bytes) }
+            val stream = if (connection.responseCode in 200..299) connection.inputStream else connection.errorStream
+            if (connection.responseCode !in 200..299) throw IllegalStateException(stream?.bufferedReader()?.use { it.readText() } ?: "Attachment transfer failed")
+            return stream?.use { it.readBytes() } ?: ByteArray(0)
+        } finally { connection.disconnect() }
+    }
+
     private fun JSONObject.toNexaMessage() = NexaMessage(
         id = getString("id"),
         senderDeviceId = getString("senderDeviceId"),
         clientMessageId = getString("clientMessageId"),
-        body = getString("body"),
-        createdAt = getLong("createdAt")
+        body = optString("body"),
+        createdAt = getLong("createdAt"),
+        attachmentId = optString("attachmentId").takeIf { it.isNotBlank() && it != "null" },
+        attachmentName = optString("attachmentName").takeIf { it.isNotBlank() && it != "null" },
+        attachmentMimeType = optString("attachmentMimeType").takeIf { it.isNotBlank() && it != "null" },
+        attachmentSize = if (isNull("attachmentSize")) null else optLong("attachmentSize"),
+        attachmentChunkCount = if (isNull("attachmentChunkCount")) null else optInt("attachmentChunkCount")
     )
 
     private fun request(method: String, path: String, body: JSONObject? = null, authenticated: Boolean = true): JSONObject {
