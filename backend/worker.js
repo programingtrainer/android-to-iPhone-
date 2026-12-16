@@ -157,12 +157,23 @@ export default {
         if (!/^[a-zA-Z0-9_-]{8,80}$/.test(clientMessageId)) return error("Invalid client message ID.");
         const chunkSize = 512 * 1024, chunkCount = Math.ceil(size / chunkSize), id = crypto.randomUUID(), now = Date.now();
         await db.batch([
-          db.prepare("INSERT INTO attachments (id, conversation_id, sender_device_id, file_name, mime_type, file_size, chunk_size, chunk_count, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
-            .bind(id, conversationId, deviceId, name, mime, size, chunkSize, chunkCount, now),
-          db.prepare("INSERT INTO messages (id, conversation_id, sender_device_id, client_message_id, body, created_at, attachment_id) VALUES (?, ?, ?, ?, '', ?, ?)")
-            .bind(crypto.randomUUID(), conversationId, deviceId, clientMessageId, now, id)
+          db.prepare("INSERT INTO attachments (id, conversation_id, sender_device_id, file_name, mime_type, file_size, chunk_size, chunk_count, created_at, client_message_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+            .bind(id, conversationId, deviceId, name, mime, size, chunkSize, chunkCount, now, clientMessageId)
         ]);
         return json({ attachmentId: id, chunkSize, chunkCount, createdAt: now }, 201);
+      }
+
+      const completeMatch = path.match(/^\/v1\/attachments\/([0-9a-f-]+)\/complete$/i);
+      if (completeMatch && request.method === "POST") {
+        const attachmentId = completeMatch[1];
+        const attachment = await db.prepare("SELECT id, conversation_id AS conversationId, sender_device_id AS senderDeviceId, client_message_id AS clientMessageId, chunk_count AS chunkCount, created_at AS createdAt FROM attachments WHERE id = ?").bind(attachmentId).first();
+        if (!attachment || !(await isMember(db, attachment.conversationId, deviceId))) return error("Attachment not found.", 404);
+        if (attachment.senderDeviceId !== deviceId) return error("Only the sender can complete this attachment.", 403);
+        const uploaded = await db.prepare("SELECT COUNT(*) AS total FROM attachment_chunks WHERE attachment_id = ?").bind(attachmentId).first();
+        if ((uploaded?.total || 0) !== attachment.chunkCount) return error("Attachment upload is incomplete.", 409);
+        await db.prepare("INSERT INTO messages (id, conversation_id, sender_device_id, client_message_id, body, created_at, attachment_id) VALUES (?, ?, ?, ?, '', ?, ?) ON CONFLICT(sender_device_id, client_message_id) DO NOTHING")
+          .bind(crypto.randomUUID(), attachment.conversationId, deviceId, attachment.clientMessageId, attachment.createdAt, attachmentId).run();
+        return json({ completed: true, attachmentId });
       }
 
       const chunkMatch = path.match(/^\/v1\/attachments\/([0-9a-f-]+)\/chunks\/(\\d+)$/i);
