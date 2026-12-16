@@ -265,6 +265,25 @@ private fun PairScreen(api: NexaApi, onPaired: (String) -> Unit) {
                 Text(status, color = Muted, fontSize = 11.sp)
             }
         }
+    selectedMessage?.let { message ->
+        AlertDialog(onDismissRequest = { selectedMessage = null },
+            title = { Text("Message options") },
+            text = { Text("Edit or delete this message for both devices.") },
+            confirmButton = {
+                Column {
+                    TextButton(onClick = { editingMessage = message; editText = message.body; selectedMessage = null }) { Text("Edit message") }
+                    TextButton(onClick = { scope.launch { runCatching { api.deleteMessage(conversationId, message.id) }.onFailure { error = it.message }; selectedMessage = null } }) { Text("Delete for everyone", color = Color.Red) }
+                }
+            },
+            dismissButton = { TextButton(onClick = { selectedMessage = null }) { Text("Cancel") } })
+    }
+    editingMessage?.let { message ->
+        AlertDialog(onDismissRequest = { editingMessage = null },
+            title = { Text("Edit message") },
+            text = { OutlinedTextField(editText, { editText = it }, label = { Text("Message") }) },
+            confirmButton = { TextButton(onClick = { scope.launch { runCatching { api.editMessage(conversationId, message.id, editText) }.onFailure { error = it.message }; editingMessage = null } }) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { editingMessage = null }) { Text("Cancel") } })
+    }
     }
 }
 
@@ -279,6 +298,10 @@ private fun ChatScreen(api: NexaApi, conversationId: String, onBack: () -> Unit)
     val ownDeviceId = remember { context.getSharedPreferences("nexa_session", Context.MODE_PRIVATE).getString("device_id", null) }
     var transferStatus by remember { mutableStateOf<String?>(null) }
     var pendingDownload by remember { mutableStateOf<Pair<String, ByteArray>?>(null) }
+    var peerStatus by remember { mutableStateOf<NexaPeerStatus?>(null) }
+    var selectedMessage by remember { mutableStateOf<NexaMessage?>(null) }
+    var editingMessage by remember { mutableStateOf<NexaMessage?>(null) }
+    var editText by remember { mutableStateOf("") }
     val saveFile = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         val pending = pendingDownload
         if (uri != null && pending != null) runCatching {
@@ -304,19 +327,18 @@ private fun ChatScreen(api: NexaApi, conversationId: String, onBack: () -> Unit)
     }
 
     LaunchedEffect(conversationId) {
-        var cursor = 0L
-        var cursorId = ""
         while (true) {
-            runCatching { api.getMessages(conversationId, cursor, cursorId) }
-                .onSuccess { incoming ->
-                    if (incoming.isNotEmpty()) {
-                        messages = (messages + incoming).distinctBy { it.id }.sortedWith(compareBy<NexaMessage> { it.createdAt }.thenBy { it.id })
-                        val last = incoming.maxWithOrNull(compareBy<NexaMessage> { it.createdAt }.thenBy { it.id })
-                        if (last != null) { cursor = last.createdAt; cursorId = last.id }
-                    }
-                    error = null
-                }.onFailure { error = it.message ?: "Unable to refresh messages" }
-            delay(2200)
+            runCatching {
+                val incoming = api.getMessages(conversationId, 0L, "")
+                val peer = api.getPeerStatus(conversationId)
+                incoming to peer
+            }.onSuccess { (incoming, peer) ->
+                messages = incoming
+                peerStatus = peer
+                if (incoming.any { it.senderDeviceId != ownDeviceId && it.readAt == null && it.deletedAt == null }) runCatching { api.markRead(conversationId) }
+                error = null
+            }.onFailure { error = it.message ?: "Unable to refresh messages" }
+            delay(1500)
         }
     }
 
@@ -324,8 +346,8 @@ private fun ChatScreen(api: NexaApi, conversationId: String, onBack: () -> Unit)
         Row(Modifier.fillMaxWidth().background(Color.White).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Rounded.ArrowBack, "Back", Modifier.clickable(onClick = onBack), tint = Ink)
             Column(Modifier.weight(1f).padding(start = 14.dp)) {
-                Text("Nexa chat", color = Ink, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                Text(error ?: "Connected · messages sync automatically", color = if (error == null) Color(0xFF299D83) else Color(0xFFCB5656), fontSize = 10.sp)
+                Text(peerStatus?.name ?: "Nexa chat", color = Ink, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text(error ?: if (peerStatus?.online == true) "Online" else if ((peerStatus?.lastSeenAt ?: 0L) > 0) "Last seen " + java.text.DateFormat.getDateTimeInstance().format(java.util.Date(peerStatus!!.lastSeenAt)) else "Offline", color = if (error == null && peerStatus?.online == true) Color(0xFF299D83) else if (error != null) Color(0xFFCB5656) else Muted, fontSize = 10.sp)
             }
             Icon(Icons.Rounded.Lock, null, tint = Violet)
         }
@@ -333,8 +355,12 @@ private fun ChatScreen(api: NexaApi, conversationId: String, onBack: () -> Unit)
             items(messages, key = { it.id }) { item ->
                 val mine = ownDeviceId != null && item.senderDeviceId == ownDeviceId
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
-                    Column(Modifier.widthIn(max = 290.dp).clip(RoundedCornerShape(17.dp)).background(if (mine) Violet else Color.White).padding(horizontal = 15.dp, vertical = 11.dp)) {
-                        if (item.attachmentId != null && item.attachmentName != null) {
+                    Column(Modifier.widthIn(max = 290.dp).clip(RoundedCornerShape(17.dp)).background(if (mine) Violet else Color.White)
+                        .combinedClickable(onClick = {}, onLongClick = { if (mine && item.deletedAt == null) selectedMessage = item })
+                        .padding(horizontal = 15.dp, vertical = 11.dp)) {
+                        if (item.deletedAt != null) {
+                            Text("This message was deleted", color = if (mine) Color.White.copy(.75f) else Muted, fontSize = 13.sp)
+                        } else if (item.attachmentId != null && item.attachmentName != null) {
                             Text("📎 ${item.attachmentName}", color = if (mine) Color.White else Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                             TextButton(onClick = {
                                 scope.launch {
@@ -345,6 +371,10 @@ private fun ChatScreen(api: NexaApi, conversationId: String, onBack: () -> Unit)
                                 }
                             }) { Text("Download", color = if (mine) Color.White else Violet) }
                         } else Text(item.body, color = if (mine) Color.White else Ink, fontSize = 14.sp)
+                        if (mine && item.deletedAt == null) {
+                            val receipt = when { item.readAt != null -> "✓✓"; item.deliveredAt != null -> "✓✓"; else -> "✓" }
+                            Text(receipt + if (item.editedAt != null) " · Edited" else "", color = if (item.readAt != null) Cyan else if (mine) Color.White.copy(.72f) else Muted, fontSize = 9.sp, modifier = Modifier.align(Alignment.End))
+                        }
                     }
                 }
             }
