@@ -297,8 +297,8 @@ export default {
         if (attachment.senderDeviceId !== deviceId) return error("Only the sender can complete this attachment.", 403);
         const uploaded = await db.prepare("SELECT COUNT(*) AS total FROM attachment_chunks WHERE attachment_id = ?").bind(attachmentId).first();
         if ((uploaded?.total || 0) !== attachment.chunkCount) return error("Attachment upload is incomplete.", 409);
-        await db.prepare("INSERT INTO messages (id, conversation_id, sender_device_id, client_message_id, body, created_at, attachment_id) VALUES (?, ?, ?, ?, '', ?, ?) ON CONFLICT(sender_device_id, client_message_id) DO NOTHING")
-          .bind(crypto.randomUUID(), attachment.conversationId, deviceId, attachment.clientMessageId, attachment.createdAt, attachmentId).run();
+        await db.prepare("INSERT INTO messages (id, conversation_id, sender_device_id, client_message_id, body, created_at, attachment_id, updated_at) VALUES (?, ?, ?, ?, '', ?, ?, ?) ON CONFLICT(sender_device_id, client_message_id) DO NOTHING")
+          .bind(crypto.randomUUID(), attachment.conversationId, deviceId, attachment.clientMessageId, attachment.createdAt, attachmentId, attachment.createdAt).run();
         return json({ completed: true, attachmentId });
       }
 
