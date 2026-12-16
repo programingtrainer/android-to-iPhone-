@@ -1,6 +1,6 @@
 const CORS = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Methods": "GET,POST,OPTIONS",
+  "Access-Control-Allow-Methods": "GET,POST,PUT,OPTIONS",
   "Access-Control-Allow-Headers": "Authorization,Content-Type",
   "Access-Control-Max-Age": "86400"
 };
@@ -143,6 +143,48 @@ export default {
         return json({ status: row.conversationId ? "paired" : "waiting", conversationId: row.conversationId || null, expiresAt: row.expiresAt });
       }
 
+      const attachmentStart = path.match(/^\\/v1\\/conversations\\/([0-9a-f-]+)\\/attachments$/i);
+      if (attachmentStart && request.method === "POST") {
+        const conversationId = attachmentStart[1];
+        if (!(await isMember(db, conversationId, deviceId))) return error("Conversation not found.", 404);
+        const body = await request.json().catch(() => null);
+        const name = String(body?.name || "").trim().slice(0, 180);
+        const mime = String(body?.mimeType || "application/octet-stream").slice(0, 120);
+        const size = Number(body?.size);
+        const clientMessageId = String(body?.clientMessageId || "");
+        if (!name || !Number.isSafeInteger(size) || size < 1 || size > 25 * 1024 * 1024) return error("File must be between 1 byte and 25 MB.");
+        if (!/^[a-zA-Z0-9_-]{8,80}$/.test(clientMessageId)) return error("Invalid client message ID.");
+        const chunkSize = 512 * 1024, chunkCount = Math.ceil(size / chunkSize), id = crypto.randomUUID(), now = Date.now();
+        await db.batch([
+          db.prepare("INSERT INTO attachments (id, conversation_id, sender_device_id, file_name, mime_type, file_size, chunk_size, chunk_count, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+            .bind(id, conversationId, deviceId, name, mime, size, chunkSize, chunkCount, now),
+          db.prepare("INSERT INTO messages (id, conversation_id, sender_device_id, client_message_id, body, created_at, attachment_id) VALUES (?, ?, ?, ?, '', ?, ?)")
+            .bind(crypto.randomUUID(), conversationId, deviceId, clientMessageId, now, id)
+        ]);
+        return json({ attachmentId: id, chunkSize, chunkCount, createdAt: now }, 201);
+      }
+
+      const chunkMatch = path.match(/^\\/v1\\/attachments\\/([0-9a-f-]+)\\/chunks\\/(\\d+)$/i);
+      if (chunkMatch) {
+        const attachmentId = chunkMatch[1], index = Number(chunkMatch[2]);
+        const attachment = await db.prepare("SELECT id, conversation_id AS conversationId, file_size AS fileSize, chunk_size AS chunkSize, chunk_count AS chunkCount FROM attachments WHERE id = ?").bind(attachmentId).first();
+        if (!attachment || !(await isMember(db, attachment.conversationId, deviceId))) return error("Attachment not found.", 404);
+        if (!Number.isSafeInteger(index) || index < 0 || index >= attachment.chunkCount) return error("Invalid chunk index.");
+        if (request.method === "PUT") {
+          const bytes = new Uint8Array(await request.arrayBuffer());
+          const expected = Math.min(attachment.chunkSize, attachment.fileSize - index * attachment.chunkSize);
+          if (bytes.byteLength !== expected) return error("Chunk size does not match the expected size.");
+          await db.prepare("INSERT INTO attachment_chunks (attachment_id, chunk_index, data, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(attachment_id, chunk_index) DO UPDATE SET data = excluded.data, created_at = excluded.created_at")
+            .bind(attachmentId, index, bytes, Date.now()).run();
+          return json({ uploaded: true, chunkIndex: index, bytes: bytes.byteLength });
+        }
+        if (request.method === "GET") {
+          const row = await db.prepare("SELECT data FROM attachment_chunks WHERE attachment_id = ? AND chunk_index = ?").bind(attachmentId, index).first();
+          if (!row?.data) return error("Attachment chunk is not uploaded yet.", 404);
+          return new Response(row.data, { status: 200, headers: { ...CORS, "Content-Type": "application/octet-stream", "Cache-Control": "private, no-store" } });
+        }
+      }
+
       const messagesMatch = path.match(/^\/v1\/conversations\/([0-9a-f-]+)\/messages$/i);
       if (messagesMatch) {
         const conversationId = messagesMatch[1];
@@ -153,7 +195,7 @@ export default {
           const afterId = String(url.searchParams.get("afterId") || "");
           const limit = Math.min(100, Math.max(1, Number(url.searchParams.get("limit") || 50)));
           const result = await db.prepare(
-            "SELECT id, sender_device_id AS senderDeviceId, client_message_id AS clientMessageId, body, created_at AS createdAt FROM messages WHERE conversation_id = ? AND (created_at > ? OR (created_at = ? AND id > ?)) ORDER BY created_at ASC, id ASC LIMIT ?"
+            "SELECT m.id, m.sender_device_id AS senderDeviceId, m.client_message_id AS clientMessageId, m.body, m.created_at AS createdAt, a.id AS attachmentId, a.file_name AS attachmentName, a.mime_type AS attachmentMimeType, a.file_size AS attachmentSize, a.chunk_count AS attachmentChunkCount FROM messages m LEFT JOIN attachments a ON a.id = m.attachment_id WHERE m.conversation_id = ? AND (m.created_at > ? OR (m.created_at = ? AND m.id > ?)) ORDER BY m.created_at ASC, m.id ASC LIMIT ?"
           ).bind(conversationId, after, after, afterId, limit).all();
           return json({ messages: result.results || [] });
         }
