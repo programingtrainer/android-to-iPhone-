@@ -1,7 +1,7 @@
 const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET,POST,PUT,PATCH,DELETE,OPTIONS",
-  "Access-Control-Allow-Headers": "Authorization,Content-Type",
+  "Access-Control-Allow-Headers": "Authorization,Content-Type,X-HTTP-Method-Override",
   "Access-Control-Max-Age": "86400"
 };
 
@@ -62,6 +62,7 @@ export default {
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
     const url = new URL(request.url);
     const path = url.pathname.replace(/\/+$/, "") || "/";
+    const method = request.headers.get("X-HTTP-Method-Override") || request.method;
     const db = env.DB;
 
     try {
@@ -181,7 +182,7 @@ export default {
       }
 
       const renameMatch = path.match(/^\/v1\/conversations\/([0-9a-f-]+)\/peer-alias$/i);
-      if (renameMatch && request.method === "PATCH") {
+      if (renameMatch && method === "PATCH") {
         const conversationId = renameMatch[1];
         if (!(await isMember(db, conversationId, deviceId))) return error("Conversation not found.", 404);
         const body = await request.json().catch(() => null);
@@ -236,7 +237,7 @@ export default {
       }
 
       const messageAction = path.match(/^\/v1\/conversations\/([0-9a-f-]+)\/messages\/([0-9a-f-]+)$/i);
-      if (messageAction && (request.method === "PATCH" || request.method === "DELETE")) {
+      if (messageAction && (method === "PATCH" || method === "DELETE")) {
         const conversationId = messageAction[1], messageId = messageAction[2];
         if (!(await isMember(db, conversationId, deviceId))) return error("Conversation not found.", 404);
         const message = await db.prepare("SELECT id, sender_device_id AS senderDeviceId, deleted_at AS deletedAt FROM messages WHERE id = ? AND conversation_id = ?")
@@ -245,7 +246,7 @@ export default {
         if (message.senderDeviceId !== deviceId) return error("You can only change your own messages.", 403);
         if (message.deletedAt != null) return error("This message was already deleted.", 409);
         const now = Date.now();
-        if (request.method === "DELETE") {
+        if (method === "DELETE") {
           await db.prepare("UPDATE messages SET body = '', deleted_at = ?, updated_at = ? WHERE id = ?")
             .bind(now, now, messageId).run();
           return json({ deleted: true, messageId, deletedAt: now });
