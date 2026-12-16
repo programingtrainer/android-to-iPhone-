@@ -16,6 +16,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -31,6 +32,7 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.WifiTethering
 import androidx.compose.material3.*
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,14 +68,17 @@ private fun NexaApp() {
     val api = remember { NexaApi(context) }
     val prefs = remember { context.getSharedPreferences("nexa_session", Context.MODE_PRIVATE) }
     var conversationId by remember { mutableStateOf(prefs.getString("conversation_id", null)) }
-    var screen by remember { mutableStateOf(if (conversationId == null) "pair" else "chat") }
+    var screen by remember { mutableStateOf(if (conversationId == null) "pair" else "devices") }
     MaterialTheme(colorScheme = lightColorScheme(primary = Violet, background = Canvas, surface = Color.White)) {
         Surface(Modifier.fillMaxSize(), color = Canvas) {
             AnimatedContent(screen, label = "screen", transitionSpec = { fadeIn() togetherWith fadeOut() }) { target ->
-                if (target == "chat" && conversationId != null) {
-                    ChatScreen(api, conversationId!!, onBack = { screen = "pair" })
-                } else {
-                    PairScreen(api, onPaired = { id ->
+                when (target) {
+                    "chat" -> conversationId?.let { ChatScreen(api, it, onBack = { screen = "devices" }) }
+                    "devices" -> DeviceListScreen(api,
+                        onAdd = { screen = "pair" },
+                        onOpen = { id -> conversationId = id; prefs.edit().putString("conversation_id", id).apply(); screen = "chat" },
+                        onSignOut = { api.signOut(); conversationId = null; screen = "pair" })
+                    else -> PairScreen(api, onPaired = { id ->
                         prefs.edit().putString("conversation_id", id).apply()
                         conversationId = id
                         screen = "chat"
@@ -81,6 +86,80 @@ private fun NexaApp() {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun DeviceListScreen(api: NexaApi, onAdd: () -> Unit, onOpen: (String) -> Unit, onSignOut: () -> Unit) {
+    var devices by remember { mutableStateOf<List<NexaConversation>>(emptyList()) }
+    var selected by remember { mutableStateOf<NexaConversation?>(null) }
+    var renameTarget by remember { mutableStateOf<NexaConversation?>(null) }
+    var renameText by remember { mutableStateOf("") }
+    var feedback by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) {
+        while (true) {
+            runCatching { api.getConversations() }.onSuccess { devices = it }.onFailure { feedback = it.message }
+            delay(5000)
+        }
+    }
+    Column(Modifier.fillMaxSize().background(Canvas).padding(20.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Nexa", color = Ink, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold)
+                Text("Your connected devices", color = Muted, fontSize = 12.sp)
+            }
+            TextButton(onClick = onSignOut) { Text("Sign out", color = Muted) }
+        }
+        Spacer(Modifier.height(18.dp))
+        Button(onClick = onAdd, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(8.dp)); Text("Add device") }
+        Spacer(Modifier.height(16.dp))
+        if (devices.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(Icons.Rounded.WifiTethering, null, tint = Violet, modifier = Modifier.size(48.dp))
+                    Spacer(Modifier.height(10.dp))
+                    Text("No paired devices yet", color = Ink, fontWeight = FontWeight.Bold)
+                    Text("Add another device to start chatting.", color = Muted, fontSize = 12.sp)
+                }
+            }
+        } else {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(devices, key = { it.conversationId }) { device ->
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color.White)
+                        .combinedClickable(onClick = { onOpen(device.conversationId) }, onLongClick = { selected = device })
+                        .padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(42.dp).clip(CircleShape).background(Color(0xFFE9E8FF)), contentAlignment = Alignment.Center) {
+                            Text(device.peerName.take(1).uppercase(), color = Violet, fontWeight = FontWeight.Bold)
+                        }
+                        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                            Text(device.peerName, color = Ink, fontWeight = FontWeight.Bold)
+                            Text(if (device.online) "Online" else if (device.lastSeenAt > 0) "Last seen " + java.text.DateFormat.getDateTimeInstance().format(java.util.Date(device.lastSeenAt)) else "Offline", color = if (device.online) Color(0xFF249E7C) else Muted, fontSize = 11.sp)
+                        }
+                        Text("›", color = Violet, fontSize = 25.sp)
+                    }
+                }
+            }
+        }
+        feedback?.let { Text(it, color = Color(0xFFB94D4D), fontSize = 11.sp) }
+    }
+    selected?.let { device ->
+        AlertDialog(onDismissRequest = { selected = null }, title = { Text(device.peerName) },
+            text = { Text("Manage this paired device.") },
+            confirmButton = {
+                Column {
+                    TextButton(onClick = { renameTarget = device; renameText = device.peerName; selected = null }) { Text("Rename device") }
+                    TextButton(onClick = { scope.launch { runCatching { api.clearChat(device.conversationId) }.onSuccess { feedback = "Chat history deleted" }.onFailure { feedback = it.message }; selected = null } }) { Text("Delete chat history") }
+                    TextButton(onClick = { scope.launch { runCatching { api.removePairedDevice(device.conversationId) }.onSuccess { devices = devices.filterNot { it.conversationId == device.conversationId }; feedback = "Device removed" }.onFailure { feedback = it.message }; selected = null } }) { Text("Remove paired device", color = Color.Red) }
+                }
+            },
+            dismissButton = { TextButton(onClick = { selected = null }) { Text("Cancel") } })
+    }
+    renameTarget?.let { device ->
+        AlertDialog(onDismissRequest = { renameTarget = null }, title = { Text("Rename chat") },
+            text = { OutlinedTextField(renameText, { renameText = it }, label = { Text("Device name") }, singleLine = true) },
+            confirmButton = { TextButton(onClick = { scope.launch { runCatching { api.renameChatDevice(device.conversationId, renameText) }.onSuccess { feedback = "Name updated" }.onFailure { feedback = it.message }; renameTarget = null } }) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { renameTarget = null }) { Text("Cancel") } })
     }
 }
 
