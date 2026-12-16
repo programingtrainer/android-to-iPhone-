@@ -196,12 +196,14 @@ private fun ChatScreen(api: NexaApi, conversationId: String, onBack: () -> Unit)
 
     LaunchedEffect(conversationId) {
         var cursor = 0L
+        var cursorId = ""
         while (true) {
-            runCatching { api.getMessages(conversationId, cursor) }
+            runCatching { api.getMessages(conversationId, cursor, cursorId) }
                 .onSuccess { incoming ->
                     if (incoming.isNotEmpty()) {
-                        messages = (messages + incoming).distinctBy { it.id }.sortedBy { it.createdAt }
-                        cursor = maxOf(cursor, incoming.maxOf { it.createdAt })
+                        messages = (messages + incoming).distinctBy { it.id }.sortedWith(compareBy<NexaMessage> { it.createdAt }.thenBy { it.id })
+                        val last = incoming.maxWithOrNull(compareBy<NexaMessage> { it.createdAt }.thenBy { it.id })
+                        if (last != null) { cursor = last.createdAt; cursorId = last.id }
                     }
                     error = null
                 }.onFailure { error = it.message ?: "Unable to refresh messages" }
