@@ -265,25 +265,6 @@ private fun PairScreen(api: NexaApi, onPaired: (String) -> Unit) {
                 Text(status, color = Muted, fontSize = 11.sp)
             }
         }
-    selectedMessage?.let { message ->
-        AlertDialog(onDismissRequest = { selectedMessage = null },
-            title = { Text("Message options") },
-            text = { Text("Edit or delete this message for both devices.") },
-            confirmButton = {
-                Column {
-                    TextButton(onClick = { editingMessage = message; editText = message.body; selectedMessage = null }) { Text("Edit message") }
-                    TextButton(onClick = { scope.launch { runCatching { api.deleteMessage(conversationId, message.id) }.onFailure { error = it.message }; selectedMessage = null } }) { Text("Delete for everyone", color = Color.Red) }
-                }
-            },
-            dismissButton = { TextButton(onClick = { selectedMessage = null }) { Text("Cancel") } })
-    }
-    editingMessage?.let { message ->
-        AlertDialog(onDismissRequest = { editingMessage = null },
-            title = { Text("Edit message") },
-            text = { OutlinedTextField(editText, { editText = it }, label = { Text("Message") }) },
-            confirmButton = { TextButton(onClick = { scope.launch { runCatching { api.editMessage(conversationId, message.id, editText) }.onFailure { error = it.message }; editingMessage = null } }) { Text("Save") } },
-            dismissButton = { TextButton(onClick = { editingMessage = null }) { Text("Cancel") } })
-    }
     }
 }
 
