@@ -1,30 +1,35 @@
-# Nexa shared client API contract (draft)
+# Nexa shared client API contract
 
-Both native clients implement this same contract. All traffic uses HTTPS/WSS; a pairing code is never a permanent user identity.
+Both the Android client and the web client implement this same contract. All traffic uses HTTPS.
 
-## Pairing
-- `POST /v1/pairing-codes` creates a cryptographically random, short-lived, single-use code. Store only a hash; default TTL 5 minutes.
-- `POST /v1/pairing-codes/claim` accepts `{ "code": "482916", "devicePublicKey": "..." }` and atomically claims the code.
-- Rate-limit by IP and device. Return generic errors to reduce code enumeration. Invalidate after claim or expiry.
+## Identity
+- `POST /v1/devices` registers an anonymous device and returns `{ deviceId, token }`. Store the token securely (Android Keystore / `localStorage` on web) — it is the device's only credential.
+- `POST /v1/username` claims a unique display name for that device: `{ "username": "Omar_Farhat111" }`. 3-24 characters, letters/numbers/underscore, unique case-insensitively. Returns `409` if taken.
+- `GET /v1/username/availability?username=...` is used for live "is this name free?" feedback as the user types.
+- `GET /v1/me` returns `{ deviceId, username, isAdmin }` for the signed-in device.
+
+## Finding people and starting a chat
+- `GET /v1/users/search?q=...` returns up to 20 matching usernames with online status, excluding yourself.
+- `POST /v1/conversations/start` with `{ "username": "..." }` opens a direct conversation with that user (or returns the existing one). No pairing code, no approval step — exactly like starting a new chat by typing a contact's name.
 
 ## Messaging
-- `GET /v1/conversations/{id}/messages?cursor=...` returns paginated history.
-- `POST /v1/conversations/{id}/messages` accepts an idempotency ID, message type and payload metadata.
-- `WSS /v1/realtime?ticket=...` uses a short-lived single-use ticket; events include `message.created`, `message.delivered`, `typing` and `presence`.
+- `GET /v1/conversations` returns the dashboard: every conversation you're part of, the other person's name/nickname, online status and last-seen time.
+- `GET /v1/conversations/{id}/messages?after={unix_ms}` returns messages after a timestamp (polling cursor).
+- `POST /v1/conversations/{id}/messages` accepts an idempotency ID (`clientMessageId`), and `body`.
+- `PATCH` / `DELETE /v1/conversations/{id}/messages/{messageId}` edit or delete your own message (soft delete).
+- `POST /v1/conversations/{id}/read` marks the peer's messages as read (blue double check).
 
 ## Attachments
-- `POST /v1/attachments/upload-intent` returns a scoped, short-lived upload URL.
-- Upload to private object storage; complete via `POST /v1/attachments/{id}/complete` after size, MIME and checksum validation.
-- Downloads use short-lived signed URLs. Never expose public bucket URLs.
+- `POST /v1/conversations/{id}/attachments` starts a chunked upload (`name`, `mimeType`, `size`, `clientMessageId`).
+- `PUT /v1/attachments/{id}/chunks/{n}` uploads each raw chunk (512 KB chunks, 25 MB cap).
+- `POST /v1/attachments/{id}/complete` finalizes the upload into a message.
+- `GET /v1/attachments/{id}/chunks/{n}` downloads a chunk.
+
+## Admin
+- Only the account whose username is `Omar_Farhat111` may call `GET /v1/admin/users` (directory with join date / online status) and `DELETE /v1/admin/users/{id}` (bans an account — frees the name, revokes its token, removes it from conversations). These routes are deliberately limited to directory + moderation data. They do **not** and will never expose or remotely trigger another user's camera, microphone, photo library or location — that would be surveillance of people who never agreed to it, so it is out of scope for this app regardless of who is asking.
 
 ## Security
-- TLS in transit; Android Keystore / iOS Keychain for device secrets; token rotation and revocation.
-- Pairing codes are random, one-time, short-lived, atomically claimed and rate-limited.
-- Do not claim E2EE until a reviewed device-key exchange and authenticated encryption protocol is implemented. TLS alone is not E2EE.
+- TLS in transit; device secrets kept in platform-appropriate secure storage; tokens are random and hashed at rest.
+- Usernames are the only public identifier — no phone numbers or emails are collected.
 - Validate inputs, cap payload/upload sizes, minimize metadata and never log secrets or message contents.
-
-## Cloudflare target
-- Workers: HTTP API and WebSocket entry point.
-- Durable Objects: conversation coordination, WebSocket fan-out, ordering and presence.
-- D1: devices, pairing-code hashes, conversations and message metadata.
-- R2: private attachments with Worker-mediated short-lived access.
+- This is not end-to-end encrypted; the server can technically read message bodies in transit through the Worker. TLS alone is not E2EE.

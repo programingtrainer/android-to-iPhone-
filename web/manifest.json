@@ -1,7 +1,9 @@
 {
   "name": "Nexa Messenger",
   "short_name": "Nexa",
-  "description": "Connect your devices with Nexa",
+  "description": "دردشة خاصة بين الأصدقاء على Nexa",
+  "lang": "ar",
+  "dir": "rtl",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

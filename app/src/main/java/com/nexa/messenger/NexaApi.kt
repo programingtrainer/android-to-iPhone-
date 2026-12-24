@@ -33,9 +33,11 @@ data class NexaMessage(
     val readAt: Long? = null
 )
 
-data class PairingStatus(val status: String, val conversationId: String?)
+data class NexaMe(val deviceId: String, val username: String?, val isAdmin: Boolean)
 data class NexaConversation(val conversationId: String, val peerDeviceId: String, val peerName: String, val lastSeenAt: Long, val online: Boolean)
 data class NexaPeerStatus(val deviceId: String?, val name: String, val lastSeenAt: Long, val online: Boolean)
+data class NexaUserResult(val deviceId: String, val username: String, val online: Boolean)
+data class NexaAdminUser(val deviceId: String, val username: String?, val createdAt: Long, val lastSeenAt: Long, val online: Boolean)
 
 class NexaApi(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("nexa_session", Context.MODE_PRIVATE)
@@ -83,21 +85,50 @@ class NexaApi(context: Context) {
         newToken
     }
 
-    suspend fun createPairingCode(): JSONObject = withContext(Dispatchers.IO) {
+    suspend fun me(): NexaMe = withContext(Dispatchers.IO) {
         ensureDevice()
-        request("POST", "/v1/pairing-codes")
+        val r = request("GET", "/v1/me")
+        NexaMe(r.getString("deviceId"), r.optString("username").takeIf { it.isNotBlank() && it != "null" }, r.optBoolean("isAdmin"))
     }
 
-    suspend fun pairingStatus(code: String): PairingStatus = withContext(Dispatchers.IO) {
+    suspend fun checkUsernameAvailable(name: String): Boolean = withContext(Dispatchers.IO) {
         ensureDevice()
-        val result = request("GET", "/v1/pairing-codes/status?code=$code")
-        PairingStatus(result.optString("status"), result.optString("conversationId").takeIf { it.isNotBlank() && it != "null" })
+        request("GET", "/v1/username/availability?username=" + java.net.URLEncoder.encode(name, "UTF-8")).optBoolean("available")
     }
 
-    suspend fun claimCode(code: String): String = withContext(Dispatchers.IO) {
+    suspend fun setUsername(name: String): NexaMe = withContext(Dispatchers.IO) {
         ensureDevice()
-        request("POST", "/v1/pairing-codes/claim", JSONObject().put("code", code))
-            .getString("conversationId")
+        val r = request("POST", "/v1/username", JSONObject().put("username", name))
+        NexaMe(deviceId.orEmpty(), r.getString("username"), r.optBoolean("isAdmin"))
+    }
+
+    suspend fun searchUsers(query: String): List<NexaUserResult> = withContext(Dispatchers.IO) {
+        ensureDevice()
+        val rows = request("GET", "/v1/users/search?q=" + java.net.URLEncoder.encode(query, "UTF-8")).getJSONArray("users")
+        (0 until rows.length()).map { i ->
+            val row = rows.getJSONObject(i)
+            NexaUserResult(row.getString("deviceId"), row.getString("username"), row.optInt("online") == 1)
+        }
+    }
+
+    suspend fun startConversation(username: String): String = withContext(Dispatchers.IO) {
+        ensureDevice()
+        request("POST", "/v1/conversations/start", JSONObject().put("username", username)).getString("conversationId")
+    }
+
+    suspend fun adminListUsers(): List<NexaAdminUser> = withContext(Dispatchers.IO) {
+        ensureDevice()
+        val rows = request("GET", "/v1/admin/users").getJSONArray("users")
+        (0 until rows.length()).map { i ->
+            val row = rows.getJSONObject(i)
+            NexaAdminUser(row.getString("deviceId"), row.optString("username").takeIf { it.isNotBlank() && it != "null" },
+                row.getLong("createdAt"), row.optLong("lastSeenAt"), row.optInt("online") == 1)
+        }
+    }
+
+    suspend fun adminBanUser(targetDeviceId: String) = withContext(Dispatchers.IO) {
+        ensureDevice()
+        request("DELETE", "/v1/admin/users/$targetDeviceId")
     }
 
     suspend fun getConversations(): List<NexaConversation> = withContext(Dispatchers.IO) {
@@ -106,14 +137,14 @@ class NexaApi(context: Context) {
         (0 until rows.length()).map { i ->
             val row = rows.getJSONObject(i)
             NexaConversation(row.getString("conversationId"), row.optString("peerDeviceId"),
-                row.optString("peerName", "Nexa device"), row.optLong("lastSeenAt"), row.optInt("online") == 1)
+                row.optString("peerName", "مستخدم Nexa"), row.optLong("lastSeenAt"), row.optInt("online") == 1)
         }
     }
 
     suspend fun getPeerStatus(conversationId: String): NexaPeerStatus = withContext(Dispatchers.IO) {
         ensureDevice()
         val peer = request("GET", "/v1/conversations/$conversationId/status").optJSONObject("peer")
-        NexaPeerStatus(peer?.optString("deviceId"), peer?.optString("name") ?: "Nexa device",
+        NexaPeerStatus(peer?.optString("deviceId"), peer?.optString("name") ?: "مستخدم Nexa",
             peer?.optLong("lastSeenAt") ?: 0L, peer?.optInt("online") == 1)
     }
 
@@ -165,7 +196,7 @@ class NexaApi(context: Context) {
 
     suspend fun getMessages(conversationId: String, after: Long = 0L, afterId: String = ""): List<NexaMessage> = withContext(Dispatchers.IO) {
         ensureDevice()
-        val result = request("GET", "/v1/conversations/$conversationId/messages?after=$after&afterId=$afterId&limit=100")
+        val result = request("GET", "/v1/conversations/$conversationId/messages?after=$after&afterId=$afterId&limit=150")
         val array = result.getJSONArray("messages")
         (0 until array.length()).map { array.getJSONObject(it).toNexaMessage() }
     }
