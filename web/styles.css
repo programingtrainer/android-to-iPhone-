@@ -29,3 +29,33 @@
 .dialog-input:focus{border-color:#7792ff88}
 .dialog-save{margin-top:4px}
 @media(max-width:850px){.sidebar{display:flex;max-height:180px;padding:12px}.sidebar-title{padding-bottom:10px}.conversation-list{flex-direction:row;overflow-x:auto}.conversation{min-width:190px;margin:0}.sidebar-footer{display:none}.chat-layout{grid-template-rows:auto 1fr}.chat-panel{min-height:calc(100vh - 245px)}}
+
+/* Onboarding: permissions + username */
+.onboarding{flex:1;display:flex;align-items:center;justify-content:center;padding:40px 5%}
+.onboarding-card{width:min(92vw,460px);padding:34px;border-radius:24px;text-align:center;animation:rise .5s ease both}
+.onboarding-card .device-icon{width:54px;height:54px;border-radius:17px;background:#718dff20;color:#a9bbff;display:grid;place-items:center;font-size:30px;margin:0 auto 14px}
+.onboarding-card h2{font:800 24px Manrope;margin:10px 0 10px;letter-spacing:-.6px}
+.perm-list{list-style:none;margin:22px 0;padding:0;display:flex;flex-direction:column;gap:12px;text-align:right}
+.perm-list li{display:flex;align-items:center;gap:13px;background:#ffffff08;border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+.perm-list li i{font-style:normal;font-size:22px;width:30px;text-align:center;flex-shrink:0}
+.perm-list li b{display:block;font-size:13px}
+.perm-list li small{display:block;color:var(--muted);font-size:11px;margin-top:2px}
+.dialog-input.full{width:100%;margin:4px 0}
+.small-cta{width:auto;margin-top:16px;padding:0 20px}
+
+/* Profile + admin top-bar controls */
+.profile-pill{display:flex;align-items:center;gap:8px;height:38px;padding:0 14px;border-radius:19px;border:1px solid var(--line);background:#ffffff08;color:var(--text);font-weight:700;font-size:12px;cursor:pointer}
+.profile-dot{width:7px;height:7px;border-radius:50%;background:#54d6e8;box-shadow:0 0 10px #54d6e877}
+.admin-button{background:linear-gradient(140deg,#edb95a22,#edb95a11);border-color:#edb95a55;color:#ffd9a0}
+.admin-button:hover{background:#edb95a33}
+
+/* Search / results lists (friends + admin) */
+.nexa-dialog.wide{width:min(94vw,520px)}
+.result-list{display:flex;flex-direction:column;gap:8px;max-height:46vh;overflow:auto;margin-top:4px}
+.result-row{display:flex;align-items:center;gap:11px;padding:11px;border:1px solid var(--line);border-radius:14px;background:#ffffff06}
+.result-row div{flex:1;min-width:0}
+.result-row b{font-size:12px;display:block}
+.result-row small{color:var(--muted);font-size:10px}
+.admin-list{max-height:50vh}
+.danger-text{color:#ffb0b0;background:transparent;border:1px solid #ff8d8d44;border-radius:10px;padding:8px 13px;font-size:11px;font-weight:700;cursor:pointer}
+.danger-text:hover{background:#ff8d8d18}

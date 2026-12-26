@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="en">
+<html lang="ar" dir="rtl">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#080d1c">
-  <meta name="description" content="Nexa — private device-to-device chat">
+  <meta name="description" content="Nexa — دردشة خاصة بين الأصدقاء">
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon.svg">
@@ -15,84 +15,135 @@
   <div class="ambient ambient-one"></div><div class="ambient ambient-two"></div>
   <main class="shell">
     <header class="topbar">
-      <a class="brand" href="./" aria-label="Nexa home"><span class="brand-mark"><span></span><i></i></span><span>Nexa</span></a>
+      <a class="brand" href="./" aria-label="الصفحة الرئيسية لـ Nexa"><span class="brand-mark"><span></span><i></i></span><span>Nexa</span></a>
       <div class="top-actions">
-        <span class="connection"><i id="connectionDot"></i><b id="connectionText">Connecting</b></span>
-        <button id="installBtn" class="icon-button hidden" aria-label="Install Nexa">＋</button>
-        <button id="logoutBtn" class="text-button hidden">Sign out</button>
+        <span class="connection"><i id="connectionDot"></i><b id="connectionText">جاري الاتصال</b></span>
+        <button id="installBtn" class="icon-button hidden" aria-label="تثبيت Nexa">＋</button>
+        <button id="adminBtn" class="text-button admin-button hidden" title="لوحة التحكم">⚙ الأدمن</button>
+        <button id="accountBtn" class="profile-pill hidden"><i class="profile-dot"></i><b id="profileName">—</b></button>
       </div>
     </header>
 
-    <section id="welcome" class="welcome view">
-      <div class="hero-copy">
-        <div class="eyebrow"><span class="spark"></span> YOUR DEVICES, CONNECTED</div>
-        <h1>Messages that<br><em>move with you.</em></h1>
-        <p>Pair your iPad with your Android device and keep your conversation in sync.</p>
-        <div class="feature-row"><span>✦ Live sync</span><span>✦ File sharing</span><span>✦ Device control</span></div>
+    <section id="permissions" class="onboarding view">
+      <div class="onboarding-card glass">
+        <div class="device-icon">⌁</div>
+        <span class="step-label">قبل أن نبدأ</span>
+        <h2>تفعيل صلاحيات الشات</h2>
+        <p class="muted">Nexa تطبيق مراسلة متكامل، ويحتاج هذه الصلاحيات حتى تعمل المكالمات والصور والإشعارات بشكل صحيح.</p>
+        <ul class="perm-list">
+          <li><i>📷</i><div><b>الكاميرا</b><small>لإرسال الصور ومكالمات الفيديو</small></div></li>
+          <li><i>🎙️</i><div><b>الميكروفون</b><small>للرسائل والمكالمات الصوتية</small></div></li>
+          <li><i>🔔</i><div><b>الإشعارات</b><small>حتى تعرف فور وصول رسالة جديدة</small></div></li>
+          <li><i>📍</i><div><b>الموقع</b><small>لمشاركة موقعك مع أصدقائك عند الحاجة</small></div></li>
+          <li><i>🖼️</i><div><b>الصور والملفات</b><small>لإرسال الصور والمرفقات من جهازك</small></div></li>
+        </ul>
+        <button id="grantPermsBtn" class="primary-button"><span>سماح ومتابعة</span><b>→</b></button>
+        <div id="permStatus" class="feedback" role="status"></div>
       </div>
-      <div class="pair-card glass">
-        <div class="card-head"><div><span class="step-label">GET STARTED</span><h2>Connect a device</h2></div><div class="device-icon">⌁</div></div>
-        <p class="muted">Create a code on one device, then enter it on the other.</p>
-        <button id="createCodeBtn" class="primary-button"><span>Create pairing code</span><b>→</b></button>
-        <div class="divider"><span>OR</span></div>
-        <label class="field-label" for="pairCode">Enter a code from your other device</label>
-        <div class="code-entry"><input id="pairCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000 000"><button id="claimBtn" class="secondary-button">Connect</button></div>
-        <div id="pairFeedback" class="feedback" role="status"></div>
-        <div id="generatedCode" class="generated-code hidden"><span>YOUR PAIRING CODE</span><strong id="codeValue">000000</strong><small>Expires in <b id="countdown">05:00</b> · Enter this on your other device</small></div>
+    </section>
+
+    <section id="usernameSetup" class="onboarding view hidden">
+      <div class="onboarding-card glass">
+        <div class="device-icon">✦</div>
+        <span class="step-label">خطوة أخيرة</span>
+        <h2>اختر اسم المستخدم الخاص بك</h2>
+        <p class="muted">هذا هو الاسم الذي سيبحث به أصدقاؤك عنك. لازم يكون فريد، ومينفعش حد تاني ياخده.</p>
+        <label class="field-label" for="usernameInput">اسم المستخدم</label>
+        <input id="usernameInput" class="dialog-input full" maxlength="24" placeholder="مثال: Omar_Farhat" autocomplete="off">
+        <div id="usernameStatus" class="feedback" role="status"></div>
+        <button id="saveUsernameBtn" class="primary-button" disabled><span>بدء استخدام Nexa</span><b>→</b></button>
       </div>
     </section>
 
     <section id="chat" class="chat-layout view hidden">
       <aside class="sidebar glass">
         <div class="sidebar-title">
-          <span class="avatar">N</span><div><b>Nexa devices</b><small id="deviceCount">Your connected devices</small></div>
-          <button id="addDeviceBtn" class="mini-action" title="Add device" aria-label="Add device">＋</button>
+          <span class="avatar">N</span><div><b>المحادثات</b><small id="deviceCount">محادثاتك</small></div>
+          <button id="addDeviceBtn" class="mini-action" title="إضافة صديق" aria-label="إضافة صديق">＋</button>
         </div>
         <div id="conversationList" class="conversation-list"></div>
-        <div class="sidebar-footer"><span class="secure-icon">⌑</span><span>Connected through Nexa</span></div>
+        <div class="sidebar-footer"><span class="secure-icon">⌑</span><span>متصل عبر Nexa</span></div>
       </aside>
       <section class="chat-panel glass">
         <header class="chat-header">
-          <div class="chat-person"><span class="avatar small" id="peerAvatar">N</span><div><b id="peerName">Choose a device</b><small><i id="peerDot" class="online-dot"></i><span id="peerPresence">Connecting…</span></small></div></div>
+          <div class="chat-person"><span class="avatar small" id="peerAvatar">N</span><div><b id="peerName">اختر محادثة</b><small><i id="peerDot" class="online-dot"></i><span id="peerPresence">—</span></small></div></div>
           <div class="chat-header-actions">
-            <button id="deviceMenuBtn" class="icon-button" aria-label="Device options" title="Device options">•••</button>
+            <button id="deviceMenuBtn" class="icon-button hidden" aria-label="خيارات المحادثة" title="خيارات المحادثة">•••</button>
           </div>
         </header>
-        <div id="messages" class="messages"><div class="empty-chat"><div class="empty-symbol">✧</div><h3>Your conversation starts here</h3><p>Choose a device or add another device to begin.</p></div></div>
+        <div id="messages" class="messages">
+          <div class="empty-chat" id="emptyChatState">
+            <div class="empty-symbol">✧</div>
+            <h3>لسه معندكش أي أصدقاء</h3>
+            <p>ابحث عن صديقك بالاسم وابدأ أول محادثة.</p>
+            <button id="emptyAddFriendBtn" class="primary-button small-cta"><span>إضافة أصدقاء</span><b>→</b></button>
+          </div>
+        </div>
         <div class="composer-wrap">
           <div id="filePreview" class="file-preview hidden"></div>
-          <form id="composer" class="composer"><label class="attach-button" for="fileInput" aria-label="Attach a file">＋</label><input id="fileInput" type="file" hidden><textarea id="messageInput" rows="1" maxlength="4000" placeholder="Write a message…"></textarea><button id="sendBtn" class="send-button" aria-label="Send message">↑</button></form>
-          <div class="composer-note"><span>Enter to send · Shift + Enter for a new line</span><span>Up to 25 MB per file</span></div>
+          <form id="composer" class="composer hidden"><label class="attach-button" for="fileInput" aria-label="إرفاق ملف">＋</label><input id="fileInput" type="file" hidden accept="image/*,video/*,audio/*,.pdf,.doc,.docx"><textarea id="messageInput" rows="1" maxlength="4000" placeholder="اكتب رسالة…"></textarea><button id="sendBtn" class="send-button" aria-label="إرسال">↑</button></form>
+          <div class="composer-note"><span>Enter للإرسال · Shift+Enter لسطر جديد</span><span>حتى 25 ميجابايت لكل ملف</span></div>
         </div>
       </section>
     </section>
-    <footer class="footer"><span>© Nexa</span><span>One conversation. All your devices.</span></footer>
+    <footer class="footer"><span>© Nexa</span><span>محادثة واحدة، لكل أصدقائك.</span></footer>
   </main>
+
+  <dialog id="friendsDialog" class="nexa-dialog wide">
+    <form method="dialog" class="dialog-card">
+      <button class="dialog-close" aria-label="إغلاق">×</button>
+      <span class="step-label">أصدقاء جدد</span><h2>ابحث عن صديق</h2>
+      <input id="friendSearchInput" class="dialog-input full" placeholder="اكتب اسم المستخدم…" autocomplete="off">
+      <div id="friendResults" class="result-list"></div>
+      <p id="friendEmptyState" class="dialog-note">اكتب اسم مستخدم للبحث عنه.</p>
+    </form>
+  </dialog>
+
+  <dialog id="accountDialog" class="nexa-dialog">
+    <form method="dialog" class="dialog-card">
+      <button class="dialog-close" aria-label="إغلاق">×</button>
+      <span class="step-label">حسابي</span><h2>تعديل اسم المستخدم</h2>
+      <input id="accountUsernameInput" class="dialog-input full" maxlength="24" autocomplete="off">
+      <div id="accountStatus" class="feedback" role="status"></div>
+      <button type="button" id="saveAccountUsernameBtn" class="primary-button dialog-save"><span>حفظ الاسم</span><b>→</b></button>
+      <button type="button" id="logoutBtn" class="dialog-action danger">تسجيل خروج</button>
+    </form>
+  </dialog>
+
+  <dialog id="adminDialog" class="nexa-dialog wide">
+    <form method="dialog" class="dialog-card">
+      <button class="dialog-close" aria-label="إغلاق">×</button>
+      <span class="step-label">لوحة التحكم</span><h2>كل المستخدمين</h2>
+      <input id="adminSearchInput" class="dialog-input full" placeholder="فلترة بالاسم…" autocomplete="off">
+      <div id="adminUserList" class="result-list admin-list"></div>
+      <p class="dialog-note">هذه اللوحة تعرض الأسماء وحالة الاتصال فقط لإدارة الحسابات، ولا تتيح الوصول لكاميرا أو ميكروفون أو موقع أي مستخدم آخر بأي شكل.</p>
+    </form>
+  </dialog>
 
   <dialog id="deviceDialog" class="nexa-dialog">
     <form method="dialog" class="dialog-card">
-      <button class="dialog-close" aria-label="Close">×</button>
-      <span class="step-label">DEVICE SETTINGS</span><h2 id="dialogDeviceTitle">Device options</h2>
-      <button type="button" id="renameDeviceBtn" class="dialog-action">Rename this chat</button>
-      <button type="button" id="deleteChatBtn" class="dialog-action danger">Delete chat for both devices</button>
-      <button type="button" id="removeDeviceBtn" class="dialog-action danger">Remove paired device</button>
-      <p class="dialog-note">Deleting a chat permanently removes its messages and shared files for both devices.</p>
+      <button class="dialog-close" aria-label="إغلاق">×</button>
+      <span class="step-label">إعدادات المحادثة</span><h2 id="dialogDeviceTitle">خيارات الصديق</h2>
+      <button type="button" id="renameDeviceBtn" class="dialog-action">تغيير اسم العرض</button>
+      <button type="button" id="deleteChatBtn" class="dialog-action danger">حذف الرسائل من الطرفين</button>
+      <button type="button" id="removeDeviceBtn" class="dialog-action danger">إزالة الصديق</button>
+      <p class="dialog-note">حذف المحادثة يزيل رسائلها والملفات المرفقة لدى الطرفين.</p>
     </form>
   </dialog>
   <dialog id="messageDialog" class="nexa-dialog">
     <form method="dialog" class="dialog-card">
-      <button class="dialog-close" aria-label="Close">×</button>
-      <span class="step-label">MESSAGE OPTIONS</span><h2>Manage message</h2>
-      <button type="button" id="editMessageBtn" class="dialog-action">Edit message</button>
-      <button type="button" id="deleteMessageBtn" class="dialog-action danger">Delete for everyone</button>
+      <button class="dialog-close" aria-label="إغلاق">×</button>
+      <span class="step-label">خيارات الرسالة</span><h2>إدارة الرسالة</h2>
+      <button type="button" id="editMessageBtn" class="dialog-action">تعديل الرسالة</button>
+      <button type="button" id="deleteMessageBtn" class="dialog-action danger">حذف للجميع</button>
     </form>
   </dialog>
   <dialog id="nameDialog" class="nexa-dialog">
     <form method="dialog" class="dialog-card" id="nameForm">
-      <button class="dialog-close" aria-label="Close">×</button>
-      <span class="step-label">PERSONALIZE</span><h2>Rename device</h2>
-      <input id="deviceNameInput" class="dialog-input" maxlength="60" placeholder="Enter a device name">
-      <button class="primary-button dialog-save" id="saveDeviceNameBtn" type="submit"><span>Save name</span><b>→</b></button>
+      <button class="dialog-close" aria-label="إغلاق">×</button>
+      <span class="step-label">تخصيص</span><h2>اسم العرض لهذا الصديق</h2>
+      <input id="deviceNameInput" class="dialog-input full" maxlength="60" placeholder="اكتب اسمًا">
+      <button class="primary-button dialog-save" id="saveDeviceNameBtn" type="submit"><span>حفظ الاسم</span><b>→</b></button>
     </form>
   </dialog>
   <div id="toast" class="toast" role="status"></div>
